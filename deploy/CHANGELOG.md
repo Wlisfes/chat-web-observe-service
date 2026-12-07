@@ -40,3 +40,10 @@
 - 变更内容：新增 TCP 消息 `observe.sms.enqueue`：校验发送条件后进入端口发送队列立即返回受理结果；每个端口串行发送，相邻两条间隔通道 `sendInterval`；端口队列已满返回 `PORT_BUSY`。发送完成后 HTTP 推送回执到 Hooks（HMAC 签名，失败退避重试），Observe 不写库。`observe.sms.query` 立即返回 `queued`、`sending`、`settled` 状态。旧的同步 `observe.sms.submit` 保留兼容。
 - 机器侧操作：Nacos `chat-web-observe-service.yaml` 增加 `hooks.url: http://chat-web-hooks-service:5110/observe/receipt`、`hooks.secret`（与 Hooks `simbank.secret` 一致），可选 `queue.maxSize`（默认 100）。修改后立即生效。
 - 回滚方法：回退 Observe 镜像前先回退 Dispatch。
+
+### 本机部署网络边界
+
+- GitHub 托管任务负责源码检出、验证、镜像构建和部署文件编码，构建状态保留在 GitHub Actions。
+- `chat-home-server` 自托管部署任务禁止使用 `actions/checkout`，也不得从 `codeload.github.com` 下载源码或 Action。
+- 本机部署任务只接收 GitHub 构建任务输出的镜像引用和部署文件内容，然后从 GHCR 拉取镜像并执行本机 Docker 部署。
+- 本机任务权限固定为 `contents: none`、`packages: read`，避免 Actions 为读取仓库隐式准备源码。
