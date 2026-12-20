@@ -278,13 +278,14 @@ export class ObserveService {
                 },
                 options
             )
-            entry.resolve(this.result(target.msgId, 'success', ObserveSchema.OBSERVE_SUBMIT_CODE.OK, `Porth 已受理：${porthMessageId}`))
+            // 受理结果会随回执写回发送记录，文案不暴露 Porth 名称。
+            entry.resolve(this.result(target.msgId, 'success', ObserveSchema.OBSERVE_SUBMIT_CODE.OK, `短信网关已受理：${porthMessageId}`))
             this.logger.log(
                 `Porth 提交受理：msgId=${target.msgId}，msgKeyId=${target.msgKeyId}，portKeyId=${target.portKeyId}，porthMessageId=${porthMessageId}`
             )
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error)
-            const result = this.result(target.msgId, 'failed', PORTH_REJECTED_CODE, `Porth 提交失败：${reason}`)
+            const result = this.result(target.msgId, 'failed', PORTH_REJECTED_CODE, `短信网关提交失败：${reason}`)
             entry.resolve(result)
             this.logger.warn(`Porth 提交失败：msgId=${target.msgId}，原因=${reason}`)
             await this.pushReceipt(receiptOf(result))

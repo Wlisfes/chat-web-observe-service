@@ -19,7 +19,9 @@ callback_retry_minutes = 30
 [porth.kannel]
 host = "0.0.0.0"
 port = 13013
-# Kannel sendsms 接口不映射到主机，本链路不用。
+# Observe 经此 Kannel 兼容接口提交短信（Nacos porth.url=http://porth:13013/cgi-bin/sendsms），
+# 终态由 dlr-url 回调 Observe 的 GET /porth/webhook，并带回回执正文里的失败原因。
+# Kannel 回调只重试 3 次，漏掉的回执由 Observe 对账补齐；未配置 [porth.kannel.users.*]，仅容器网络内可访问。
 
 [porth.delivery]
 max_retries = 3

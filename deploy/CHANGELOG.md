@@ -1,5 +1,14 @@
 # Observe 部署变更记录
 
+## 2026-12-20：Porth 改走 Kannel 兼容接口，回执带回真实失败原因
+
+- 变更内容：Observe 提交 Porth 由 REST `/api/v1/sms/send` 改为 Kannel 兼容接口 `POST /cgi-bin/sendsms`（`X-Kannel-*` 请求头，`dlr-mask=19`），终态由 `dlr-url` 以 `GET /porth/webhook` 回调 Observe。回执文案不再写死，改为解析回执正文里的 `stat` 和 `err`（`UNDELIV`、`EXPIRED`、`REJECTD`、`DELETED`，提交被拒为 `REJECTED`），未知原因保留回执原文。旧 REST 接口保留为回滚路径。
+- 新增对账：Kannel 回调只重试 3 次，且消息因无回执而过期时 Porth 不回调。Observe 每 5 分钟对受理超过 1 分钟仍无终态的记录查询 `porth.statusUrl` 补推回执，待终态记录存 Redis 台账（`ledger.redis` 未启用时只存进程内）。
+- 默认模拟分布：`PORTH_SMSC_STATS` 由 `DELIVRD:9 UNDELIV:1` 改为 `DELIVRD:90 UNDELIV:6 EXPIRED:2 REJECTD:1 DELETED:1`，失败率仍约 10%，失败原因分为四种。
+- 机器侧操作：部署新镜像后 Nacos 行为不变（未写 `porth.api` 时按 REST 运行）。切换到 Kannel 需在 Nacos `chat-web-observe-service.yaml` 的 `porth` 节点写入 `api: kannel`、`url: http://porth:13013/cgi-bin/sendsms`、`statusUrl: http://porth:8080/api/v1/sms/status`，保存后立即生效。新默认分布在机器上重建模拟器容器后生效：`docker compose -f porth.compose.yml up -d --force-recreate smsc`。
+- 验证命令：`yarn test`；发送几条短信后，发送记录的 `status_message` 出现带真实 `stat` 的文案（如"运营商回执：短信未送达（UNDELIV，err:001）"）；`docker logs --tail 200 chat-web-observe-service | grep -E 'Porth 回执已转发|Porth 对账'`。
+- 回滚方法：Nacos 把 `porth.api` 改为 `rest`、`porth.url` 改为 `http://porth:8080/api/v1/sms/send`，立即回到旧接口；或回退 Observe 镜像。
+
 ## 2026-12-20：Porth 容器侧参数外置为环境变量
 
 - 变更内容：`porth.compose.yml` 的 `smsc.command` 改用 Compose 变量插值，`PORTH_SMSC_STATS`（可重复的 `--stat`）、`PORTH_RECEIPT_DELAY` 可直接注入；`porth.config.toml.tpl` + 幂等渲染脚本 `bootstrap-porth-config.sh` 支持 `PORTH_CALLBACK_RETRY_MINUTES`、`PORTH_DELIVERY_WORKER_COUNT`、`PORTH_DLR_TIMEOUT_HOURS`、`PORTH_RETENTION_DAYS`。新增 `porth.env.example`。不设置任何变量时生成结果与部署基线完全一致。

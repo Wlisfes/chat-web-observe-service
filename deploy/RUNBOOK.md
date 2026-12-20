@@ -47,17 +47,21 @@ docker logs --tail 100 chat-web-observe-service | grep '送达回执已推送到
 
 Porth 只替代 Observe 里"随机造结果"那一段，端口队列、Hooks、Charge 不变。由 Nacos `porth.enabled` 切换，修改后立即生效。
 
+Observe 经 Porth 的 Kannel 兼容接口（`/cgi-bin/sendsms`）提交短信，终态由 `dlr-url` 回调 Observe 的 `GET /porth/webhook`，**带回回执正文里的失败原因**（`stat`、`err`），不再使用写死的文案。旧的 REST 接口保留为回滚路径（Nacos `porth.api: rest`），它只带回终态、不带原因。
+
 | 项目           | 基线                                                                     |
 | -------------- | ------------------------------------------------------------------------ |
 | compose 项目   | `chat-web-porth`（独立于 `chat-web-service`，`deploy.sh` 不会触碰）       |
 | 编排 / 配置    | `deploy/porth.compose.yml` / `deploy/porth.config.toml`（由模板渲染）      |
 | 容器           | `porth`、`chat-web-porth-smsc`、`chat-web-porth-postgres`、`chat-web-porth-migrate` |
-| 业务访问地址   | `http://porth:8080`（`chat-web-infrastructure` 网络别名 `porth`）         |
+| 提交地址       | `http://porth:13013/cgi-bin/sendsms`（Kannel 兼容接口，容器网络内访问）    |
+| 状态查询地址   | `http://porth:8080/api/v1/sms/status/{message_id}`（对账补查）           |
 | 回调地址       | `http://chat-web-observe-service:5100/porth/webhook`                      |
 | 主机端口       | 不映射；8080 已被 `chat-web-dozzle` 占用，且多网络容器主机端口发布不稳定  |
-| 模拟失败率     | `PORTH_SMSC_STATS`（默认约 10% UNDELIV）                                  |
+| 模拟失败率     | `PORTH_SMSC_STATS`（默认约 10%，按 UNDELIV 6 : EXPIRED 2 : REJECTD 1 : DELETED 1 分布） |
 | 回执延迟       | `PORTH_RECEIPT_DELAY`（默认 1.0 秒）                                      |
-| 回调重试窗口   | `PORTH_CALLBACK_RETRY_MINUTES`（默认 30 分钟）                             |
+| 回调重试       | Kannel 回调固定重试 3 次（约 3 秒内）；漏掉的由 Observe 每 5 分钟对账补齐 |
+| REST 回调窗口  | `PORTH_CALLBACK_RETRY_MINUTES`（默认 30 分钟，仅 `porth.api: rest` 生效）  |
 
 ### 配置分层
 
@@ -65,11 +69,11 @@ Porth 是第三方镜像，只读 `/opt/porth/config/config.toml`，**不支持�
 
 | 层级 | 参数 | 位置 | 生效方式 |
 | ---- | ---- | ---- | -------- |
-| Nacos（业务侧） | `porth.enabled`、`porth.url`、`porth.callbackUrl`、`porth.timeout` | `chat-web-observe-service.yaml` 的 `porth` 节点 | **热更新**，Observe 每次读取最新配置 |
+| Nacos（业务侧） | `porth.enabled`、`porth.api`、`porth.url`、`porth.callbackUrl`、`porth.statusUrl`、`porth.timeout` | `chat-web-observe-service.yaml` 的 `porth` 节点 | **热更新**，Observe 每次读取最新配置 |
 | Nacos（发送驱动） | `sender.default`、`sender.channels`、`sender.script.outcomes/delays` | 同上 `sender` 节点 | **热更新**，可按通道灰度 |
 | 容器（compose 插值） | `PORTH_SMSC_STATS`、`PORTH_RECEIPT_DELAY` | `porth.compose.yml` 的 `smsc.command` | 需 `up -d --force-recreate smsc` |
 | 容器（渲染 TOML） | `PORTH_CALLBACK_RETRY_MINUTES`、`PORTH_DELIVERY_WORKER_COUNT`、`PORTH_DLR_TIMEOUT_HOURS`、`PORTH_RETENTION_DAYS` | `porth.config.toml.tpl` → `porth.config.toml` | 先跑渲染脚本，再 `up -d --force-recreate porth` |
-| 代码常量（不外置） | 幂等键长度 64、终态映射 `delivered/failed/expired`、默认超时 5000 | `observe.porth.ts` | 需改代码并重新构建镜像 |
+| 代码常量（不外置） | `dlr-mask=19`、对账间隔 5 分钟、最短受理 1 分钟、单批 200 条、回执文案 | `observe.porth.ts` | 需改代码并重新构建镜像 |
 | 固定（不外置） | DB/SMSC 账号密码、端口、镜像 tag、网络别名 | `porth.compose.yml` / 模板 | 需改文件 |
 
 变量清单、默认值和取值示例见 `deploy/porth.env.example`。
@@ -93,7 +97,7 @@ docker compose -f porth.compose.yml up -d --force-recreate porth smsc
 # 或只给 compose 指定：docker compose --env-file .env -f porth.compose.yml config
 ```
 
-`PORTH_SMSC_STATS` 用 `${VAR-default}` 语义：**不设置该变量**走默认的 10% 送达失败，**显式设为空字符串**（`PORTH_SMSC_STATS=""`）才是全部送达；`PORTH_RECEIPT_DELAY` 用 `${VAR:-default}`，空值回退 1.0 秒。
+`PORTH_SMSC_STATS` 用 `${VAR-default}` 语义：**不设置该变量**走默认的约 10% 送达失败，**显式设为空字符串**（`PORTH_SMSC_STATS=""`）才是全部送达；`PORTH_RECEIPT_DELAY` 用 `${VAR:-default}`，空值回退 1.0 秒。
 
 渲染脚本会校验整数参数为正整数、拒绝未替换的占位符，并在内容未变化时保持 `porth.config.toml` 不动；`porth.config.toml.tpl` 是模板，**不要直接挂载到容器**（占位标记不是合法 TOML 值）。
 
@@ -107,10 +111,11 @@ docker compose -f porth.compose.yml up -d --force-recreate porth smsc
 # 1. 就绪
 docker exec chat-web-observe-service node -e "require('http').get('http://porth:8080/ready',r=>{console.log(r.statusCode);r.resume()})"
 
-# 2. 提交一条带 callback_url 的短信（模拟 Observe 的提交形态）
+# 2. 经 Kannel 兼容接口提交一条短信（模拟 Observe 的提交形态；%d 等转义码由 Porth 回调时替换）
 docker exec chat-web-observe-service node -e "
-const body=JSON.stringify({from_number:'ACME',to_number:'8613900000000',message:'smoke',idempotency_key:'smoke-001',callback_url:'http://chat-web-observe-service:5100/porth/webhook?msgId=smoke-001&msgKeyId=1&simbankKeyId=1&portKeyId=1'});
-const r=require('http').request('http://porth:8080/api/v1/sms/send',{method:'POST',headers:{'content-type':'application/json','content-length':Buffer.byteLength(body)}},res=>{let d='';res.on('data',c=>d+=c);res.on('end',()=>console.log(res.statusCode,d))});r.end(body)"
+const http=require('http');
+const dlr='http://chat-web-observe-service:5100/porth/webhook?msgId=smoke-001&msgKeyId=1&simbankKeyId=1&portKeyId=1&type=%d&text=%A&id=%F&porthId=%I&ts=%T';
+const r=http.request('http://porth:13013/cgi-bin/sendsms',{method:'POST',headers:{'content-type':'text/plain; charset=UTF-8','x-kannel-from':'ACME','x-kannel-to':'8613900000000','x-kannel-dlr-url':dlr,'x-kannel-dlr-mask':'19'}},res=>{let d='';res.on('data',c=>d+=c);res.on('end',()=>console.log(res.statusCode,d))});r.end('smoke')"
 
 # 3. 约 1 秒后查终态，并确认回调到达 Observe
 docker exec chat-web-observe-service node -e "require('http').get('http://porth:8080/api/v1/sms/status/<message_id>',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>console.log(r.statusCode,d))})"
@@ -118,26 +123,52 @@ docker logs --tail 50 porth | grep -E 'sent through SMSC|delivered \(receipt\)'
 docker logs --tail 50 chat-web-observe-service | grep 'Porth 回执已转发到 Hooks'
 ```
 
-Porth 回调体为 `{ message_id, status, occurred_at, idempotency_key }`，query 原样带回定位参数；`delivered` 转 `delivered`，`failed` / `expired` 转 `failed`。**不推 `success`**，因为 Hooks 的 `failed` 只能覆盖 `submitted`。
+Kannel 回调是 `GET /porth/webhook`，query 里带 Observe 写入的定位参数（`msgId`、`msgKeyId`、`simbankKeyId`、`portKeyId`）和 Porth 替换后的转义码：`type`（`%d`：1 送达、2 未送达、16 提交被短信中心拒绝）、`text`（`%A` 回执正文）、`id`（`%F`）、`porthId`（`%I`）、`ts`（`%T`）。成败取 `type`，原因取 `text` 里的 `stat` 和 `err`：
+
+| `stat`              | sendStatus | statusCode | statusMessage                                             |
+| ------------------- | ---------- | ---------- | --------------------------------------------------------- |
+| DELIVRD             | delivered  | DELIVERED  | 运营商回执：短信已送达（DELIVERED，err:000）               |
+| UNDELIV             | failed     | UNDELIV    | 运营商回执：短信未送达（UNDELIV，err:001）                 |
+| EXPIRED             | failed     | EXPIRED    | 运营商回执：消息已过期，未在有效期内送达（EXPIRED，err:001） |
+| REJECTD             | failed     | REJECTD    | 运营商回执：短信被短信中心拒绝（REJECTD，err:001）          |
+| DELETED             | failed     | DELETED    | 运营商回执：短信已被删除（DELETED，err:001）                |
+| （无正文，type=16） | failed     | REJECTED   | 运营商回执：短信提交被短信中心拒绝（REJECTD）               |
+| 其他                | failed     | FAILED     | 运营商回执：短信未送达（回执原文）                           |
+
+模拟器对所有失败都写 `err:001`，所以 `err` 目前是固定值；`stat` 是模拟器真实抽到的结果。**不推 `success`**，因为 Hooks 的 `failed` 只能覆盖 `submitted`。
+
+### 对账
+
+Kannel 回调只重试 3 次，且消息因一直没有回执而过期时 Porth 不会回调。Observe 把每次已受理的提交记入台账（Redis 键 `chat-web-observe:ledger:porth:pending` 与 `porth:<msgId>`，未启用 `ledger.redis` 时只存进程内），**每 5 分钟**对受理超过 1 分钟仍无终态的记录调用状态查询接口补推回执，单批最多 200 条。补查到的回执只有终态、没有原因，文案为"运营商回执：短信已送达"或"运营商回执：短信未送达"。
+
+```sh
+docker logs --tail 200 chat-web-observe-service | grep -E 'Porth 对账'
+```
 
 ### 启用开关
 
-1. 部署含 `POST /porth/webhook` 的 Observe 镜像；旧镜像会把回调打成 404，Porth 会重试到窗口结束。
-2. 在 Nacos `chat-web-observe-service.yaml` 把 `porth.enabled` 改为 `true`（部署脚本只校验已有配置、不覆盖人工修改）：
+1. 部署同时支持 `GET /porth/webhook` 和 `POST /porth/webhook` 的 Observe 镜像。此时 Nacos 未写 `porth.api`，按旧的 REST 接口运行，行为不变。
+2. 在 Nacos `chat-web-observe-service.yaml` 把 `porth` 节点改为下面这样（部署脚本只校验已有配置、不覆盖人工修改），保存后立即生效，无需重启：
 
 ```yaml
 porth:
   enabled: true
-  url: http://porth:8080/api/v1/sms/send
+  api: kannel
+  url: http://porth:13013/cgi-bin/sendsms
   callbackUrl: http://chat-web-observe-service:5100/porth/webhook
+  statusUrl: http://porth:8080/api/v1/sms/status
   timeout: 5000
 ```
+
+3. 冒烟：发几条短信，发送记录的 `status_message` 应出现上表中的真实 `stat`；Observe 日志出现 `Porth 回执已转发到 Hooks`。
+4. 回滚：把 `porth.api` 改为 `rest`、`porth.url` 改为 `http://porth:8080/api/v1/sms/send`，立即回到旧接口。
 
 ### 调整与下线
 
 - 全部送达：`PORTH_SMSC_STATS=""`（空字符串，Porth 默认全部 DELIVRD）；回执延迟用 `PORTH_RECEIPT_DELAY`（秒，浮点）。改完 `docker compose -f porth.compose.yml up -d --force-recreate smsc`，无需重启 Porth。
 - 永不回执（验证超时对账）：`PORTH_SMSC_STATS="--stat none:1"`。
-- 回调重试窗口/投递并发/留存：`PORTH_CALLBACK_RETRY_MINUTES` 等，改完先 `./bootstrap-porth-config.sh` 再 `docker compose -f porth.compose.yml up -d --force-recreate porth`。
+- 对账日志出现 `Nacos porth.statusUrl 未配置` 时补上该键，否则 kannel 模式下漏掉的回执不会补推。
+- REST 回调重试窗口/投递并发/留存：`PORTH_CALLBACK_RETRY_MINUTES` 等，改完先 `./bootstrap-porth-config.sh` 再 `docker compose -f porth.compose.yml up -d --force-recreate porth`。
 - 确认展开结果：`docker compose -f porth.compose.yml config --format json | jq '.services.smsc.command'`，以及 `grep callback_retry_minutes porth.config.toml`。
 - 关闭链路：Nacos 把 `porth.enabled` 改回 `false`，即回退到本地随机模拟，无需停 Porth。
 - 下线：`docker compose -f porth.compose.yml down` 保留 `postgres-data` 卷；加 `-v` 连模拟记录一起删除。

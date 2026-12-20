@@ -53,7 +53,8 @@ services:
         condition: service_healthy
 
   # 模拟 SMSC：对每条 submit_sm 回一条送达回执。
-  # 送达率与回执延迟由 PORTH_SMSC_STATS / PORTH_RECEIPT_DELAY 注入，默认值等价于约 10% UNDELIV + 1 秒延迟。
+  # 送达率与回执延迟由 PORTH_SMSC_STATS / PORTH_RECEIPT_DELAY 注入，默认值等价于约 10% 失败、1 秒延迟；
+  # 失败按 UNDELIV、EXPIRED、REJECTD、DELETED 四种原因分布，经 Kannel 回执带回各自的 stat。
   # command 用字符串形式：Compose 做 ${VAR:-default} 插值后按空格拆成 argv，
   # 因此 PORTH_SMSC_STATS 可以包含多个可重复的 --stat 参数（Porth 镜像无 shell，不能用 sh -c）。
   smsc:
@@ -63,7 +64,7 @@ services:
     command: >-
       -m smpp.sim --host 0.0.0.0
       --receipt-delay ${PORTH_RECEIPT_DELAY:-1.0}
-      ${PORTH_SMSC_STATS---stat DELIVRD:9 --stat UNDELIV:1}
+      ${PORTH_SMSC_STATS---stat DELIVRD:90 --stat UNDELIV:6 --stat EXPIRED:2 --stat REJECTD:1 --stat DELETED:1}
 
   porth:
     <<: *porth
