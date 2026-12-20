@@ -72,6 +72,7 @@ function topLevelBlock(content, name) {
 function createObserveConfig(source, environment = process.env) {
     const gateway = topLevelBlock(source, 'gateway')
     const rabbitmq = topLevelBlock(source, 'rabbitmq')
+    const redis = topLevelBlock(source, 'redis')
     if (!gateway || !rabbitmq) throw new Error('来源 Nacos 配置缺少 gateway 或 rabbitmq，无法生成 Observe 配置')
     if (!/vhost:\s*"?\/chat-sms"?/.test(rabbitmq)) throw new Error('来源 RabbitMQ 配置 vhost 必须为 /chat-sms')
     return `# 服务监听配置。
@@ -94,12 +95,54 @@ simulate:
 queue:
   maxSize: 100
 
+# 发送驱动：端口轮到本条短信后，由谁决定成败与回执。三者共用端口队列、sendInterval 和台账，SIMBANK 链路不变。
+# simulated=本地随机（旧行为）；porth=提交 Porth 由外部回调产生终态；script=按剧本产生终态。
+# channels 可按通道别名灰度覆盖，例如只让 OTP 通道走 porth，其余通道仍走本地模拟。
+# script.delays 必须落在已声明的 1-30 秒整秒梯度内；none 表示永不回执，用于验证超时对账。
+sender:
+  default: simulated
+  channels: {}
+  script:
+    outcomes:
+      delivered: 90
+      failed: 8
+      none: 2
+    delays:
+      - weight: 80
+        minMs: 1000
+        maxMs: 3000
+      - weight: 15
+        minMs: 10000
+        maxMs: 30000
+      - weight: 5
+        minMs: 30000
+        maxMs: 30000
+
+# Porth 模拟回执：sender 选择 porth 时使用；旧的「只开 porth.enabled」方式仍然兼容。
+# callbackUrl 必须是 Porth 容器可访问的 Observe HTTP 地址，不能写 127.0.0.1。
+porth:
+  enabled: false
+  url: http://porth:8080/api/v1/sms/send
+  callbackUrl: http://chat-web-observe-service:5100/porth/webhook
+  timeout: 5000
+
 # 服务间调用与网关身份上下文验签配置；从现有服务复制，必须与 Gateway 保持一致。
-# gateway.hooks.simbank 拼到 gateway.feign.url 后面，回执和网关共用同一请求地址。
+# gateway.hooks.simbank 是绝对地址时直连 Hooks 容器：回执突发时不必每次经网关查 Nacos 实例，避免 3s 超时。
+# 外部设备回执仍走网关 /api/observe/simbank/webhook，两条路径互不冲突。
 ${withSimbankWebhook(gateway)}
 
 # 成功回执先写入 /chat-sms 的延迟队列，到期后由 Observe 推送到 Hooks；账号从 Dispatch 复制。
 ${withPrefetchTen(rabbitmq)}
+
+# 台账外置用的 Redis 连接：复用其他服务的 redis 节点，但固定使用 Observe 自己的逻辑库 8。
+${withObserveRedis(redis)}
+
+# 设备侧去重台账：enabled=true 时按 msgId 在 Redis 原子领取，跨重启、跨实例不重复发送；关闭时只用进程内台账。
+ledger:
+  redis:
+    enabled: false
+    ttlSeconds: 172800
+    keyPrefix: "chat-web-observe:ledger:"
 
 # Observe 只读 SRM 设备短信记录、设备和端口；账号只授权这三张表的 SELECT。
 database:
@@ -119,9 +162,17 @@ function withPrefetchTen(rabbitmq) {
     return `${rabbitmq.trimEnd()}` + "\n  prefetch: 10"
 }
 
+function withObserveRedis(redis) {
+    let block = redis ?? 'redis:\n  host: chat-web-redis'
+    if (!/^\s+port:/m.test(block)) block += '\n  port: 6379'
+    if (/^\s+database:/m.test(block)) block = block.replace(/^\s+database:.*$/m, '  database: 8')
+    else block += '\n  database: 8'
+    return block
+}
+
 function withSimbankWebhook(gateway) {
     if (/^\s+hooks:/m.test(gateway) && /simbank:/.test(gateway)) return gateway
-    return `${gateway.trimEnd()}\n  hooks:\n    simbank: /api/observe/simbank/webhook\n`
+    return `${gateway.trimEnd()}\n  hooks:\n    simbank: http://chat-web-hooks-service:5110/simbank/webhook\n`
 }
 
 function validateObserveConfig(content) {

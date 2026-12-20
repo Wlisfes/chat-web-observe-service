@@ -1,0 +1,97 @@
+# Porth 模拟回执编排：随 Observe 一起部署，为 SIMBANK 端口链路提供真实终态回执。
+# 独立 compose 项目名，避免 deploy.sh 的 `--no-deps observe-service` 影响这里。
+# 部署：docker compose -f porth.compose.yml up -d
+# 下线：docker compose -f porth.compose.yml down          （保留 postgres-data）
+# 清空：docker compose -f porth.compose.yml down -v        （连模拟记录一起删）
+
+name: chat-web-porth
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "30"
+
+# 三个 porth 镜像服务共用同一镜像与配置文件；CMD 由各服务自己的 command 覆盖。
+x-porth: &porth
+  image: ghcr.io/codcod/porth:latest
+  logging: *default-logging
+  init: true
+  volumes:
+    - ./porth.config.toml:/opt/porth/config/config.toml:ro
+  networks:
+    - porth
+
+services:
+  # 只供 Porth 自己使用，不映射到主机，也不加入 infrastructure 网络。
+  postgres:
+    image: postgres:18-alpine
+    container_name: chat-web-porth-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: porth
+      POSTGRES_PASSWORD: porth
+      POSTGRES_DB: porth
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U porth -d porth"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    networks:
+      - porth
+
+  migrate:
+    <<: *porth
+    container_name: chat-web-porth-migrate
+    command: ["-m", "alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # 模拟 SMSC：对每条 submit_sm 回一条送达回执。
+  # 送达率与回执延迟由 PORTH_SMSC_STATS / PORTH_RECEIPT_DELAY 注入，默认值等价于约 10% UNDELIV + 1 秒延迟。
+  # command 用字符串形式：Compose 做 ${VAR:-default} 插值后按空格拆成 argv，
+  # 因此 PORTH_SMSC_STATS 可以包含多个可重复的 --stat 参数（Porth 镜像无 shell，不能用 sh -c）。
+  smsc:
+    <<: *porth
+    container_name: chat-web-porth-smsc
+    restart: unless-stopped
+    command: >-
+      -m smpp.sim --host 0.0.0.0
+      --receipt-delay ${PORTH_RECEIPT_DELAY:-1.0}
+      ${PORTH_SMSC_STATS---stat DELIVRD:9 --stat UNDELIV:1}
+
+  porth:
+    <<: *porth
+    # 容器名即 Observe Nacos porth.url 中的主机名；infrastructure 网络上再加同名别名。
+    container_name: porth
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      smsc:
+        condition: service_started
+    # 不映射主机端口：业务侧只需经 Docker 网络访问 porth:8080。
+    # 本机 Docker 上多网络容器的主机端口发布不生效（8080 也被 chat-web-dozzle 占用），
+    # 手工验证请从同网络的 chat-web-observe-service 容器发起，见 RUNBOOK.md。
+    networks:
+      porth:
+      infrastructure:
+        aliases:
+          - porth
+    stop_grace_period: 20s
+
+volumes:
+  postgres-data:
+
+networks:
+  porth:
+  infrastructure:
+    external: true
+    name: ${DOCKER_NETWORK:-chat-web-infrastructure}

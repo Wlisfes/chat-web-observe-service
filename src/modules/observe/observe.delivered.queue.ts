@@ -82,13 +82,20 @@ export class ObserveDeliveredQueueService implements OnApplicationBootstrap {
     /** 测试可替换，必须返回已声明的延迟梯度。 */
     public randomDelay: () => number = () => randomObserveDeliveredDelay()
 
+    /**
+     * 剧本模式：只推 delivered 终态，按剧本给定的延迟进入 MQ 延迟队列，不推 success。
+     * 延迟必须对齐已声明的梯度，否则 publishDelayed 会抛错并由调用方按失败回执兜底。
+     */
+    public async enqueueDelivered(receipt: SimbankWebhookPayload, delay: number): Promise<number> {
+        return this.publishDelayed({ ...receipt, sendStatus: 'delivered', statusMessage: '模拟设备已送达' }, delay)
+    }
+
     private webhookPayload(receipt: DeliveredReceipt): SimbankWebhookPayload {
         const { attempts: _attempts, ...webhook } = receipt
         return webhook
     }
 
-    private async publishDelayed(receipt: DeliveredReceipt): Promise<number> {
-        const delay = this.randomDelay()
+    private async publishDelayed(receipt: DeliveredReceipt, delay: number = this.randomDelay()): Promise<number> {
         if (
             !Number.isInteger(delay) ||
             delay < topology.OBSERVE_DELIVERED_DELAY_MIN_MS ||

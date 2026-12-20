@@ -1,5 +1,13 @@
 # Observe 部署变更记录
 
+## 2026-12-20：Porth 容器侧参数外置为环境变量
+
+- 变更内容：`porth.compose.yml` 的 `smsc.command` 改用 Compose 变量插值，`PORTH_SMSC_STATS`（可重复的 `--stat`）、`PORTH_RECEIPT_DELAY` 可直接注入；`porth.config.toml.tpl` + 幂等渲染脚本 `bootstrap-porth-config.sh` 支持 `PORTH_CALLBACK_RETRY_MINUTES`、`PORTH_DELIVERY_WORKER_COUNT`、`PORTH_DLR_TIMEOUT_HOURS`、`PORTH_RETENTION_DAYS`。新增 `porth.env.example`。不设置任何变量时生成结果与部署基线完全一致。
+- 原因：Porth 是第三方镜像，`load_settings` 只读 TOML（`tomllib.load`），不做环境变量插值或覆盖，所以容器侧参数不放 Nacos；业务侧 `porth.*` / `sender.*` 仍在 Nacos 且热更新。
+- 机器侧操作：部署前先跑 `./bootstrap-porth-config.sh`；改容器侧变量后 `docker compose -f porth.compose.yml up -d --force-recreate porth smsc`。`PORTH_SMSC_STATS` 用 `${VAR-default}` 语义，不设置走默认 10% 失败、显式设空字符串才全部送达。
+- 验证命令：`docker compose -f porth.compose.yml config --format json` 看 `smsc.command` 展开；`grep callback_retry_minutes porth.config.toml` 看渲染值；`docker compose -f porth.compose.yml up -d` 后从 Observe 容器 `GET http://porth:8080/ready` 应返回 200。
+- 回滚方法：删除 `PORTH_*` 环境变量并重跑渲染脚本，恢复默认基线；`porth.config.toml` 仍是可直接挂载的完整配置。
+
 ## 2026-10-30：延迟回执改为已送达状态
 
 - 变更内容：发送成功仍立即推送 `success`。延迟队列中的回执改为 `sendStatus=delivered`，到期后由 Hooks 写成已送达。此前只改了路由键，消息体仍是 `success`，所以不会产生已送达数据。

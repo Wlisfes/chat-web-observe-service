@@ -1,4 +1,5 @@
 import type { ObserveEnqueueResult, ObserveMessageState, ObserveSubmitResult } from '@wlisfes/chat-web-base-schema/observe'
+import type { ObserveLedgerStore } from '@/modules/observe/observe.ledger.redis'
 
 /** 设备侧发送记录保留时长：覆盖 MQ 重投和回执超时检查窗口，过期后按未收到处理。 */
 export const OBSERVE_LEDGER_TTL_MS = 24 * 60 * 60 * 1000
@@ -18,6 +19,8 @@ export interface LedgerEntry {
     accepted?: boolean
     expiredAt: number
     resolve: (result: ObserveSubmitResult) => void
+    /** 由 Redis 台账快照恢复的远端记录，没有本地 Promise 等待发送完成。 */
+    remote?: boolean
 }
 
 /**
@@ -25,15 +28,20 @@ export interface LedgerEntry {
  *
  * - 同一条短信重复提交时不再重复受理和发送，直接返回第一次的受理结果；
  * - Dispatch 重投或回执超时时按短信ID查询，排队中、发送中的短信不再重复提交，已发送的直接使用设备结果；
- * - 只保存在本实例内存，Observe 重启后清空；生产接入真实设备时由设备侧按短信ID去重。
+ * - 未配置 Redis 台账时只保存在本实例内存，Observe 重启后清空；
+ * - 配置 `ledger.redis.enabled` 后由 Redis 原子领取做跨实例、跨重启去重，进程内 entry 只承担 Promise 等待；
+ *   Redis 不可用时自动降级到内存台账，不阻塞发送。
  */
 export class ObserveSendLedger {
     private readonly entries = new Map<string, LedgerEntry>()
+    private lastRemoteErrorAt = 0
 
     constructor(
         private readonly ttlMs = OBSERVE_LEDGER_TTL_MS,
         private readonly maxSize = OBSERVE_LEDGER_MAX_SIZE,
-        private readonly now: () => number = Date.now
+        private readonly now: () => number = Date.now,
+        private readonly remote?: () => ObserveLedgerStore | undefined,
+        private readonly onRemoteError?: (message: string) => void
     ) {}
 
     /**
@@ -46,6 +54,22 @@ export class ObserveSendLedger {
     ): Promise<ObserveEnqueueResult> {
         const existing = this.get(msgId)
         if (existing) return existing.admission
+        // 惰性取存储：Redis 在应用启动后才就绪，且断线时自动退回内存去重。
+        const remote = this.remote?.()
+        let claimed = false
+        if (remote) {
+            try {
+                const claim = await remote.claim(msgId)
+                if (!claim.claimed) {
+                    const record = claim.record?.admission ? claim.record : await remote.waitAdmission(msgId)
+                    if (record?.admission) return record.admission
+                    return this.pendingAdmission(msgId)
+                }
+                claimed = true
+            } catch (error) {
+                this.remoteError(`Redis 台账领取失败，本次退回内存去重：${this.reason(error)}`)
+            }
+        }
         let resolve!: (result: ObserveSubmitResult) => void
         const done = new Promise<ObserveSubmitResult>(callback => (resolve = callback))
         const entry = { state: 'queued', done, expiredAt: this.now() + this.ttlMs } as LedgerEntry
@@ -53,20 +77,52 @@ export class ObserveSendLedger {
             entry.state = 'settled'
             entry.result = result
             resolve(result)
+            if (claimed) void this.saveRemote(remote, msgId, { state: 'settled', result })
         }
         const admission = admit(entry).then(
             ({ admission, retryable }) => {
-                if (retryable && this.entries.get(msgId) === entry) this.entries.delete(msgId)
+                if (retryable) {
+                    if (this.entries.get(msgId) === entry) this.entries.delete(msgId)
+                    if (claimed) void this.releaseRemote(remote, msgId)
+                } else if (claimed) {
+                    void this.saveRemote(remote, msgId, { state: entry.state, accepted: entry.accepted, admission })
+                }
                 return admission
             },
             error => {
                 if (this.entries.get(msgId) === entry) this.entries.delete(msgId)
+                if (claimed) void this.releaseRemote(remote, msgId)
                 throw error
             }
         )
         entry.admission = admission
         this.set(msgId, entry)
         return admission
+    }
+
+    /** 从 Redis 台账恢复一条本进程没有的记录，使重启后 query 仍能查到受理和终态。 */
+    public async hydrate(msgId: string): Promise<void> {
+        const remote = this.remote?.()
+        if (!remote || this.get(msgId)) return
+        try {
+            const record = await remote.load(msgId)
+            if (!record) return
+            const admission = record.admission ?? this.pendingAdmission(msgId)
+            const done = record.result ? Promise.resolve(record.result) : new Promise<ObserveSubmitResult>(() => undefined)
+            const entry = {
+                state: record.state,
+                admission: Promise.resolve(admission),
+                done,
+                result: record.result,
+                accepted: record.accepted,
+                expiredAt: this.now() + this.ttlMs,
+                remote: true,
+                resolve: () => undefined
+            } as LedgerEntry
+            this.set(msgId, entry)
+        } catch (error) {
+            this.remoteError(`Redis 台账读取失败，按未收到处理：${this.reason(error)}`)
+        }
     }
 
     /** 查询短信ID的设备侧记录，不等待发送完成；没有记录时返回 undefined。 */
@@ -92,5 +148,46 @@ export class ObserveSendLedger {
             if (oldest === undefined) break
             this.entries.delete(oldest)
         }
+    }
+
+    private pendingAdmission(msgId: string): ObserveEnqueueResult {
+        return {
+            msgId,
+            accepted: false,
+            statusCode: 'QUEUED' as ObserveEnqueueResult['statusCode'],
+            statusMessage: '设备侧已受理，正在处理',
+            time: new Date().toISOString()
+        }
+    }
+
+    private async saveRemote(
+        remote: ObserveLedgerStore | undefined,
+        msgId: string,
+        patch: Parameters<ObserveLedgerStore['save']>[1]
+    ): Promise<void> {
+        try {
+            await remote?.save(msgId, patch)
+        } catch (error) {
+            this.remoteError(`Redis 台账写入失败：${this.reason(error)}`)
+        }
+    }
+
+    private async releaseRemote(remote: ObserveLedgerStore | undefined, msgId: string): Promise<void> {
+        try {
+            await remote?.release(msgId)
+        } catch (error) {
+            this.remoteError(`Redis 台账释放失败：${this.reason(error)}`)
+        }
+    }
+
+    private remoteError(message: string): void {
+        const now = this.now()
+        if (now - this.lastRemoteErrorAt < 5_000) return
+        this.lastRemoteErrorAt = now
+        this.onRemoteError?.(message)
+    }
+
+    private reason(error: unknown): string {
+        return error instanceof Error ? error.message : String(error)
     }
 }
