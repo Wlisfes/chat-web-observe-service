@@ -2,15 +2,14 @@ import * as topology from '@/modules/observe/observe.delivered.topology'
 
 /**
  * 设备侧发送驱动：决定 SIMBANK 端口轮到本条短信后，成败与回执由谁产生。
- * 三者共用端口队列、sendInterval、按 msgId 去重的台账和 SIMBANK 回执格式，不改变 Dispatch/Channel/Hooks/Charge。
+ * 两者共用端口队列、sendInterval、按 msgId 去重的台账和 SIMBANK 回执格式，不改变 Dispatch/Channel/Hooks/Charge。
  *
  * - simulated：本地随机耗时 + failureRate，成功立即推 success、送达进 MQ 延迟队列（原有行为）。
- * - porth：提交 Porth，终态由 Porth 回调 /porth/webhook 转成 SIMBANK 回执。
  * - script：本地按可配剧本产生终态，不推 success，送达走 MQ 延迟队列；可造"永不回执"。
  */
-export type ObserveSenderMode = 'simulated' | 'porth' | 'script'
+export type ObserveSenderMode = 'simulated' | 'script'
 
-export const OBSERVE_SENDER_MODES: readonly ObserveSenderMode[] = ['simulated', 'porth', 'script']
+export const OBSERVE_SENDER_MODES: readonly ObserveSenderMode[] = ['simulated', 'script']
 export const OBSERVE_SENDER_DEFAULT_MODE: ObserveSenderMode = 'simulated'
 
 /** 剧本终态权重；none 表示不产生任何回执，用于验证超时对账。 */
@@ -36,7 +35,7 @@ export interface ObserveScriptOptions {
 export interface ObserveSenderOptions {
     /** 未命中通道覆盖时使用的驱动。 */
     default: ObserveSenderMode
-    /** 通道别名 → 驱动，用于按通道灰度，例如只让 OTP 通道走 Porth。 */
+    /** 通道别名 → 驱动，用于按通道灰度，例如只让 OTP 通道走剧本。 */
     channels: Record<string, ObserveSenderMode>
     /** script 驱动的剧本。 */
     script: ObserveScriptOptions
@@ -50,20 +49,19 @@ export const OBSERVE_SCRIPT_DEFAULT_DELAYS: ObserveScriptDelay[] = [
 ]
 
 /**
- * 解析 Nacos `sender` 节点；未配置时回退到旧 `porth.enabled` 开关，保证已部署配置无需改动。
+ * 解析 Nacos `sender` 节点；未配置时全部走默认本地模拟。
  * 配置写错直接抛错，由调用方回退到 simulated，避免悄悄按错误模式运行。
  */
-export function resolveObserveSenderOptions(config: unknown, porthEnabled = false): ObserveSenderOptions {
+export function resolveObserveSenderOptions(config: unknown): ObserveSenderOptions {
     const record = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>) : {}
     if (!Object.keys(record).length) {
         return {
-            default: porthEnabled ? 'porth' : OBSERVE_SENDER_DEFAULT_MODE,
+            default: OBSERVE_SENDER_DEFAULT_MODE,
             channels: {},
             script: { outcomes: { ...OBSERVE_SCRIPT_DEFAULT_OUTCOMES }, delays: OBSERVE_SCRIPT_DEFAULT_DELAYS.map(item => ({ ...item })) }
         }
     }
-    const fallback = porthEnabled ? 'porth' : OBSERVE_SENDER_DEFAULT_MODE
-    const defaultMode = mode(record.default ?? fallback, 'Nacos sender.default')
+    const defaultMode = mode(record.default ?? OBSERVE_SENDER_DEFAULT_MODE, 'Nacos sender.default')
     const channels: Record<string, ObserveSenderMode> = {}
     const channelConfig = record.channels
     if (channelConfig !== undefined) {

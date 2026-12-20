@@ -1,5 +1,12 @@
 # Observe 部署变更记录
 
+## 2026-12-20：下线 Porth，全量回退到本地模拟
+
+- 变更内容：删除 `observe.porth*.ts`、Porth 回执入口、对账任务与相关测试；`sender` 驱动只剩 `simulated` 与 `script`；删除 `deploy/porth*` 编排与模板；Nacos 配置模板移除 `porth` 节点。
+- 原因：Porth 的 REST/对账路径无法带回真实失败原因，故障演练价值不抵 4 容器 + Postgres 的运维成本。
+- 机器侧操作：`docker compose -f porth.compose.yml down -v` 卸载容器与数据卷；线上 Nacos 移除 `porth` 节点并恢复 `sender.channels: {}`。
+- 验证命令：`yarn build`、`yarn test`、`node tools/check-no404.cjs`；冒烟发送后 Observe 日志无 Porth 相关记录。
+
 ## 2026-12-20：Porth 改走 Kannel 兼容接口，回执带回真实失败原因
 
 - 变更内容：Observe 提交 Porth 由 REST `/api/v1/sms/send` 改为 Kannel 兼容接口 `POST /cgi-bin/sendsms`（`X-Kannel-*` 请求头，`dlr-mask=19`），终态由 `dlr-url` 以 `GET /porth/webhook` 回调 Observe。回执文案不再写死，改为解析回执正文里的 `stat` 和 `err`（`UNDELIV`、`EXPIRED`、`REJECTD`、`DELETED`，提交被拒为 `REJECTED`），未知原因保留回执原文。旧 REST 接口保留为回滚路径。

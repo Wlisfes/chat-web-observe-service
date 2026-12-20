@@ -8,7 +8,6 @@ import { ObserveRedisLedgerStore } from '@/modules/observe/observe.ledger.redis'
 import { ObservePortQueue } from '@/modules/observe/observe.queue'
 import { ObserveSubmitService } from '@/modules/observe/observe.submit'
 import { ObserveDeliveredQueueService } from '@/modules/observe/observe.delivered.queue'
-import { ObservePorthService, type ObservePorthOptions, resolveObservePorthOptions } from '@/modules/observe/observe.porth'
 import {
     type ObserveScriptOptions,
     type ObserveSenderOptions,
@@ -58,7 +57,6 @@ export class ObserveService {
         @InjectRepository(SrmSchema.TbSrmSimbankPort) private readonly portRepository: Repository<SrmSchema.TbSrmSimbankPort>,
         private readonly submitService?: ObserveSubmitService,
         private readonly deliveredQueueService?: ObserveDeliveredQueueService,
-        @Optional() private readonly porthService?: ObservePorthService,
         @Optional() private readonly remoteStore?: ObserveRedisLedgerStore
     ) {
         this.ledger = new ObserveSendLedger(
@@ -155,21 +153,14 @@ export class ObserveService {
 
     /**
      * 端口队列中轮到本条短信。
-     * 按通道别名选择发送驱动：simulated 本地随机、porth 外部网关回调、script 可配回执剧本。
-     * 三者都保留端口队列、sendInterval 和按 msgId 去重的台账，SIMBANK 提交链路不变。
+     * 按通道别名选择发送驱动：simulated 本地随机、script 可配回执剧本。
+     * 两者都保留端口队列、sendInterval 和按 msgId 去重的台账，SIMBANK 提交链路不变。
      */
     private async send(target: SubmitTarget, entry: LedgerEntry): Promise<void> {
         entry.state = 'sending'
         const sender = this.senderOptions()
         const mode = resolveObserveSenderMode(sender, target.channelAlias)
-        if (mode === 'porth') {
-            const porth = this.porthOptions()
-            if (porth) {
-                await this.sendByPorth(target, entry, porth)
-                return
-            }
-            this.logger.warn(`通道 ${target.channelAlias || 'default'} 配置为 porth，但 Porth 配置无效，回退到本地模拟`)
-        } else if (mode === 'script') {
+        if (mode === 'script') {
             await this.sendByScript(target, entry, sender.script)
             return
         }
@@ -177,7 +168,7 @@ export class ObserveService {
     }
 
     /**
-     * 剧本模式：按权重抽终态，只推终态、不推 success（与 Porth 模式一致，兼容 Hooks 状态机）。
+     * 剧本模式：按权重抽终态，只推终态、不推 success（兼容 Hooks 状态机）。
      * failed 立即推送；delivered 按剧本延迟进入 MQ 延迟队列；none 不产生回执，用于验证超时对账。
      */
     private async sendByScript(target: SubmitTarget, entry: LedgerEntry, options: ObserveScriptOptions): Promise<void> {
@@ -236,62 +227,6 @@ export class ObserveService {
         else this.submitService?.submit(receipt)
     }
 
-    /**
-     * Porth 模式：号码和内容取自 SRM 发送记录，提交后只把受理结果记入设备侧台账。
-     * 不推 success 给 Hooks —— Hooks 的 failed 只能覆盖 submitted，而 Porth 回调只有终态；
-     * delivered 可从 submitted 写入并触发扣费，failed 也需要记录仍为 submitted。
-     * 终态由 ObservePorthController 收到回调后转换并推送。
-     * 提交失败时立即推 failed，避免记录长期停在 submitted。
-     */
-    private async sendByPorth(target: SubmitTarget, entry: LedgerEntry, options: ObservePorthOptions): Promise<void> {
-        const receiptOf = (result: ObserveSchema.ObserveSubmitResult): ObserveSchema.SimbankWebhookPayload => ({
-            ...result,
-            msgKeyId: target.msgKeyId,
-            simbankKeyId: target.simbankKeyId,
-            portKeyId: target.portKeyId
-        })
-        const message = await this.messageRepository.findOne({
-            where: { keyId: target.msgKeyId },
-            select: { keyId: true, msgId: true, fromNumber: true, toNumber: true, content: true }
-        })
-        if (!message || message.msgId !== target.msgId) {
-            const result = this.result(
-                target.msgId,
-                'failed',
-                ObserveSchema.OBSERVE_SUBMIT_CODE.MESSAGE_NOT_FOUND,
-                '发送记录不存在或短信ID不匹配'
-            )
-            entry.resolve(result)
-            await this.pushReceipt(receiptOf(result))
-            return
-        }
-        try {
-            const porthMessageId = await this.porthService.submit(
-                {
-                    msgId: target.msgId,
-                    msgKeyId: target.msgKeyId,
-                    simbankKeyId: target.simbankKeyId,
-                    portKeyId: target.portKeyId,
-                    fromNumber: message.fromNumber,
-                    toNumber: message.toNumber,
-                    content: message.content
-                },
-                options
-            )
-            // 受理结果会随回执写回发送记录，文案不暴露 Porth 名称。
-            entry.resolve(this.result(target.msgId, 'success', ObserveSchema.OBSERVE_SUBMIT_CODE.OK, `短信网关已受理：${porthMessageId}`))
-            this.logger.log(
-                `Porth 提交受理：msgId=${target.msgId}，msgKeyId=${target.msgKeyId}，portKeyId=${target.portKeyId}，porthMessageId=${porthMessageId}`
-            )
-        } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error)
-            const result = this.result(target.msgId, 'failed', PORTH_REJECTED_CODE, `短信网关提交失败：${reason}`)
-            entry.resolve(result)
-            this.logger.warn(`Porth 提交失败：msgId=${target.msgId}，原因=${reason}`)
-            await this.pushReceipt(receiptOf(result))
-        }
-    }
-
     /** 立即推送回执；失败只记日志，不阻塞端口队列。 */
     private async pushReceipt(receipt: ObserveSchema.SimbankWebhookPayload): Promise<void> {
         try {
@@ -301,27 +236,13 @@ export class ObserveService {
         }
     }
 
-    /** 每次读取最新配置，Nacos 修改 porth 后无需重启；未启用或配置无效时走本地模拟。 */
-    private porthOptions(): ObservePorthOptions | undefined {
-        return this.porthService?.safeOptions()
-    }
-
-    /** 每次读取最新配置，Nacos 修改 sender 后无需重启；sender 缺失时兼容旧 porth.enabled 开关。 */
+    /** 每次读取最新配置，Nacos 修改 sender 后无需重启。 */
     private senderOptions(): ObserveSenderOptions {
         try {
-            return resolveObserveSenderOptions(this.configService.get('sender'), this.porthEnabled())
+            return resolveObserveSenderOptions(this.configService.get('sender'))
         } catch (error) {
             this.logger.error(`Nacos sender 配置无效，回退到本地模拟：${error instanceof Error ? error.message : String(error)}`)
-            return resolveObserveSenderOptions(undefined, false)
-        }
-    }
-
-    /** 只用于判断旧开关是否启用，配置无效时按未启用处理，不产生额外日志。 */
-    private porthEnabled(): boolean {
-        try {
-            return resolveObservePorthOptions(this.configService.get('porth')) !== undefined
-        } catch {
-            return false
+            return resolveObserveSenderOptions(undefined)
         }
     }
 
@@ -430,9 +351,6 @@ export class ObserveService {
 }
 
 const INVALID_MESSAGE = '请求缺少 msgId、msgKeyId、simbankKeyId 或 portKeyId'
-
-/** Porth 提交被拒绝或不可达；共享枚举未定义该码，Hooks 的 statusCode 只做字符串校验。 */
-const PORTH_REJECTED_CODE = 'PORTH_REJECTED' as ObserveSchema.ObserveSubmitCode
 
 function text(value: unknown): string {
     return typeof value === 'string' ? value.trim() : ''

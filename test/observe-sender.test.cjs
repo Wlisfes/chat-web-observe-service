@@ -11,23 +11,20 @@ const {
 const topology = require('../dist/modules/observe/observe.delivered.topology')
 const { createObserveConfig } = require('../deploy/bootstrap-nacos-config.cjs')
 
-test('发送驱动配置：默认 simulated，未配置 sender 时兼容旧 porth.enabled 开关', () => {
+test('发送驱动配置：默认 simulated', () => {
     const defaults = resolveObserveSenderOptions(undefined)
     assert.equal(defaults.default, OBSERVE_SENDER_DEFAULT_MODE)
     assert.deepEqual(defaults.channels, {})
     assert.deepEqual(defaults.script.outcomes, OBSERVE_SCRIPT_DEFAULT_OUTCOMES)
-    assert.equal(resolveObserveSenderOptions(undefined, true).default, 'porth', '旧开关仍然生效')
-    assert.equal(resolveObserveSenderOptions({}, true).default, 'porth')
 })
 
 test('发送驱动配置：按通道别名覆盖，非法模式直接报错', () => {
     const options = resolveObserveSenderOptions({
         default: 'simulated',
-        channels: { '1024-460-SOTP-01': 'porth', '1024-460-MRKT-01': 'script' }
+        channels: { '1024-460-SOTP-01': 'script' }
     })
     assert.equal(options.default, 'simulated')
-    assert.equal(resolveObserveSenderMode(options, '1024-460-SOTP-01'), 'porth')
-    assert.equal(resolveObserveSenderMode(options, '1024-460-MRKT-01'), 'script')
+    assert.equal(resolveObserveSenderMode(options, '1024-460-SOTP-01'), 'script')
     assert.equal(resolveObserveSenderMode(options, '1024-460-NTFY-01'), 'simulated')
     assert.equal(resolveObserveSenderMode(options, undefined), 'simulated')
     assert.equal(resolveObserveSenderMode(options, '  '), 'simulated')
@@ -115,5 +112,5 @@ test('Nacos 配置生成包含 sender 节点且默认不改变现有行为', () 
     assert.match(content, /channels: \{\}/)
     assert.match(content, /delivered: 90/)
     assert.match(content, /none: 2/)
-    assert.match(content, /^porth:/m)
+    assert.doesNotMatch(content, /^porth:/m)
 })

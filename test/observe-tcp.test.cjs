@@ -253,73 +253,14 @@ test('提交发送结果：共用网关地址，立即提交失败时抛错，�
     assert.equal(posted, 0)
 })
 
-test('Porth 模式下不向 Hooks 推 success，只提交 Porth；提交失败时推 failed', async () => {
-    const pushed = []
-    const submitted = []
-    const data = {
-        keyId: 99,
-        msgId: 'm1',
-        simbankKeyId: 3001,
-        portKeyId: 2001,
-        fromNumber: 'ACME',
-        toNumber: '8613900000000',
-        content: 'hello'
-    }
-    const rows = [
-        data,
-        { keyId: 3001, status: 'enable', online: 'online' },
-        { keyId: 2001, simbankKeyId: 3001, status: 'enable', insertStatus: 'inserted', activateStatus: 'active', online: 'online' }
-    ]
-    const repos = rows.map(row => ({ findOne: async () => row }))
-    const porthOptions = { url: 'http://porth:8080/api/v1/sms/send', callbackUrl: 'http://observe/porth/webhook', timeout: 3000 }
-    const porth = {
-        safeOptions: () => porthOptions,
-        submit: async payload => {
-            submitted.push(payload)
-            return 'p1'
-        }
-    }
-    const config = { get: () => ({ enabled: true, ...porthOptions }) }
-    const observe = new ObserveService(config, ...repos, { submitNow: async p => pushed.push(p) }, undefined, porth)
-    const result = await observe.submit(request())
-    assert.equal(result.sendStatus, 'success', '设备侧台账仍记录已受理')
-    assert.equal(submitted.length, 1)
-    assert.equal(submitted[0].content, 'hello')
-    assert.equal(submitted[0].toNumber, '8613900000000')
-    assert.equal(pushed.length, 0, 'success 不推给 Hooks，等 Porth 终态回调')
-
-    const failing = {
-        ...porth,
-        submit: async () => {
-            throw new Error('porth down')
-        }
-    }
-    const observe2 = new ObserveService(config, ...repos, { submitNow: async p => pushed.push(p) }, undefined, failing)
-    const failed = await observe2.submit(request())
-    assert.equal(failed.statusCode, 'PORTH_REJECTED')
-    assert.equal(pushed.length, 1)
-    assert.equal(pushed[0].sendStatus, 'failed')
-    assert.equal(pushed[0].msgId, 'm1')
-})
-
 function senderSetup(senderConfig, overrides = {}) {
     const pushed = []
     const delayed = []
     const successes = []
-    const submitted = []
     const data = fixtures({ message: { channelAlias: overrides.channelAlias || '1024-460-SOTP-01' } })
-    const porthOptions = { url: 'http://porth:8080/api/v1/sms/send', callbackUrl: 'http://observe/porth/webhook', timeout: 3000 }
-    const porth = {
-        safeOptions: () => porthOptions,
-        submit: async payload => {
-            submitted.push(payload)
-            return 'p1'
-        }
-    }
     const config = {
         get: key => {
             if (key === 'sender') return senderConfig
-            if (key === 'porth') return { enabled: true, ...porthOptions }
             return { delayMin: 0, delayMax: 0 }
         }
     }
@@ -330,22 +271,26 @@ function senderSetup(senderConfig, overrides = {}) {
             return delay
         }
     }
-    const observe = new ObserveService(config, ...repositories(data), { submitNow: async p => pushed.push(p) }, deliveredQueue, porth)
-    return { observe, pushed, delayed, successes, submitted }
+    const observe = new ObserveService(config, ...repositories(data), { submitNow: async p => pushed.push(p) }, deliveredQueue)
+    return { observe, pushed, delayed, successes }
 }
 
-test('按通道别名选发送驱动：命中 porth 的通道提交 Porth，其余通道保持本地模拟', async () => {
-    const sender = { default: 'simulated', channels: { '1024-460-SOTP-01': 'porth' } }
+test('按通道别名选发送驱动：命中 script 的通道走剧本，其余通道保持本地模拟', async () => {
+    const sender = {
+        default: 'simulated',
+        channels: { '1024-460-SOTP-01': 'script' },
+        script: { outcomes: { delivered: 100, failed: 0, none: 0 }, delays: [{ weight: 100, minMs: 2000, maxMs: 2000 }] }
+    }
     const hit = senderSetup(sender)
     assert.equal((await hit.observe.submit(request())).sendStatus, 'success')
-    assert.equal(hit.submitted.length, 1)
-    assert.equal(hit.pushed.length, 0, 'Porth 模式不推 success')
+    assert.equal(hit.successes.length, 0, 'script 模式不推 success')
+    assert.equal(hit.delayed.length, 1, 'script 通道送达回执进延迟队列')
 
     const miss = senderSetup(sender, { channelAlias: '1024-460-MRKT-01' })
     assert.equal((await miss.observe.submit(request())).sendStatus, 'success')
-    assert.equal(miss.submitted.length, 0)
     assert.equal(miss.successes.length, 1, '本地模拟仍走 success + 送达延迟队列')
     assert.equal(miss.successes[0].sendStatus, 'success')
+    assert.equal(miss.delayed.length, 0)
 })
 
 test('script 模式：delivered 按剧本延迟入队，不推 success', async () => {
@@ -377,9 +322,8 @@ test('script 模式：failed 立即推终态，none 不产生任何回执', asyn
 })
 
 test('sender 配置无效时回退本地模拟，不按错误模式运行', async () => {
-    const { observe, successes, submitted } = senderSetup({ default: 'smpp' })
+    const { observe, successes } = senderSetup({ default: 'smpp' })
     await observe.submit(request())
-    assert.equal(submitted.length, 0)
     assert.equal(successes.length, 1)
 })
 

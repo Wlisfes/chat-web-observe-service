@@ -7,16 +7,15 @@
 | 驱动 | 谁决定成败 | 回执路径 | 用途 |
 | --- | --- | --- | --- |
 | `simulated`（默认） | `simulate.failureRate` 随机 | 成功立即推 `success`；送达进 1-30 秒 RabbitMQ 延迟队列后推 `delivered`；失败立即推 | 原有行为，零改动 |
-| `porth` | Porth 模拟 SMSC | 终态回调 `POST /porth/webhook`，转成 SIMBANK 回执后推 Hooks | 外部协议栈产生的真实回执、重试、重启演练 |
 | `script` | 可配权重剧本 | 只推终态：`failed` 立即、`delivered` 按分段延迟进现有延迟队列、`none` 不回执 | 可复现的回执分布、超时对账、批量模拟 |
 
-三者共用端口队列、`sendInterval`、按 `msgId` 去重的台账和同一条 Hooks 回执链路；`porth` 与 `script` 都**不推 `success`**：Hooks 的 `failed` 只能覆盖 `submitted`，`delivered` 可从 `submitted` 写入并触发扣费。
+两者共用端口队列、`sendInterval`、按 `msgId` 去重的台账和同一条 Hooks 回执链路；`script` **不推 `success`**：Hooks 的 `failed` 只能覆盖 `submitted`，`delivered` 可从 `submitted` 写入并触发扣费。
 
-通道别名取自发送记录 `tb_srm_simbank_message.channelAlias` 快照，不扩展 Dispatch 的 TCP 契约。`sender` 缺失时兼容旧的 `porth.enabled` 开关；配置写错会记日志并回退 `simulated`。
+通道别名取自发送记录 `tb_srm_simbank_message.channelAlias` 快照，不扩展 Dispatch 的 TCP 契约。`sender` 缺失时全部走 `simulated`；配置写错会记日志并回退 `simulated`。
 
 | 项目          | 生产（Docker）                  | 本地开发                                    |
 | ------------- | ------------------------------- | ------------------------------------------- |
-| HTTP 端口     | `5100`（健康检查、Swagger、Porth 回调） | `5102`                                      |
+| HTTP 端口     | `5100`（健康检查、Swagger）             | `5102`                                      |
 | TCP 端口      | `5101`（只在 Docker 网络内）    | `5103`                                      |
 | Nacos Data ID | `chat-web-observe-service.yaml` | `chat-web-observe-service-development.yaml` |
 | 数据库配置键  | `database.chat-web-srm`（只读） | 同左                                        |
@@ -26,11 +25,9 @@ TCP 消息模式和请求/响应类型定义在 `@wlisfes/chat-web-base-schema/o
 
 Dispatch 在 Nacos 中配置 `observe.host`、`observe.port`、`observe.timeout` 连接 Observe：Docker 内为 `chat-web-observe-service:5101`，本地开发为 `127.0.0.1:5103`。
 
-## 启用发送驱动
+## 发送驱动配置
 
-1. 在部署目录先执行 `./bootstrap-porth-config.sh` 渲染配置，再执行 `docker compose -f porth.compose.yml up -d` 启动 Porth（Postgres、迁移、模拟 SMSC、Porth 四个容器），编排已接入 `chat-web-infrastructure` 网络，无需运营商。模拟 SMSC 默认约 10% 送达失败，用 `PORTH_SMSC_STATS`、`PORTH_RECEIPT_DELAY` 调整，无需改文件；变量清单见 `deploy/porth.env.example`。
-2. 部署含 Porth 回调入口和发送驱动的 Observe 镜像（新增了 `POST /porth/webhook` 与 `observe.sender.ts`）；旧镜像会把回调打成 404。
-3. 在**应用实际连接的 Nacos** 的 `chat-web-observe-service.yaml` 用 `sender` 选择驱动。
+在**应用实际连接的 Nacos** 的 `chat-web-observe-service.yaml` 用 `sender` 选择驱动，修改后立即生效，无需重启。
 
 ⚠️ 配置生效源：`NACOS_SERVER=chat-web-nacos.lisfes.cn:8848` 在容器内解析到公网地址，与本机 `chat-web-nacos` 容器（172.20.0.x）是两套。改本地容器里的配置**不会生效**；Observe 的本地快照在 `~/.node-diamond-client-cache/snapshot/config/`，可用于核对当前生效内容。远程 Nacos 需要鉴权（`POST /nacos/v1/auth/login` 取 `accessToken`，读写都要带）。配置发布后客户端长轮询热更新，约数秒到十几秒生效，无需重启；`docker restart` 不会让它改用另一套 Nacos。
 
@@ -38,7 +35,6 @@ Dispatch 在 Nacos 中配置 `observe.host`、`observe.port`、`observe.timeout`
 sender:
   default: simulated          # 默认仍走本地随机模拟
   channels:                   # 按通道别名灰度（别名见 tb_srm_channel.alias）
-    TSK1233-SOTP-A001: porth
     TSK1233-NTFY-A001: script
   script:                     # default 或某通道设为 script 时生效
     outcomes:
@@ -49,19 +45,11 @@ sender:
       - { weight: 80, minMs: 1000, maxMs: 3000 }
       - { weight: 15, minMs: 10000, maxMs: 30000 }
       - { weight: 5, minMs: 30000, maxMs: 30000 }
-
-porth:
-  enabled: true               # 必须开，否则 porth 驱动回退到本地模拟
-  url: http://porth:8080/api/v1/sms/send
-  callbackUrl: http://chat-web-observe-service:5100/porth/webhook
-  timeout: 5000
 ```
 
-也可只把 `porth.enabled` 改为 `true`（不写 `sender`），效果等价于全通道走 Porth。`callbackUrl` 必须是 Porth 容器可访问的 Observe HTTP 地址，不能写 `127.0.0.1`。已有的 Nacos 配置不会被部署脚本覆盖，需要人工加节点；回退时把 `sender.channels` 清空、`default` 改回 `simulated` 即可，无需下线 Porth。
+`sender` 缺失时全部走 `simulated`；已有的 Nacos 配置不会被部署脚本覆盖，需要人工加节点；回退时把 `sender.channels` 清空、`default` 改回 `simulated` 即可。
 
-`script` 的 `delivered` 复用 `observe.delivered` 延迟队列，不需新增进程；`none` 会暴露当前"记录永远停在 `submitted`"的缺口，补对账任务时可直接用它验证。Porth 模式下提交失败会立即推 `failed`（`PORTH_REJECTED`），号码和内容取自 `tb_srm_simbank_message`，`idempotency_key` 用短信ID，`callback_url` 的 query 带上 `msgId / msgKeyId / simbankKeyId / portKeyId`。
-
-Porth 回调重试窗口由 `PORTH_CALLBACK_RETRY_MINUTES` 控制（默认 30 分钟，经 `bootstrap-porth-config.sh` 渲染进 `deploy/porth.config.toml`）；Observe 在该窗口内返回非 2xx 时 Porth 会重试。Porth 是第三方镜像，只读 TOML、不支持环境变量覆盖，因此容器侧参数改完必须重建容器；业务侧的 `porth.*` 与 `sender.*` 在 Nacos 中改完立即生效。Observe 仍受端口串行和 `sendInterval` 限制，此模式用于让回执更真实，不提升吞吐。配置分层、部署与验证命令见 `deploy/RUNBOOK.md`。
+`script` 的 `delivered` 复用 `observe.delivered` 延迟队列，不需新增进程；`none` 会暴露当前"记录永远停在 `submitted`"的缺口，补对账任务时可直接用它验证。Observe 仍受端口串行和 `sendInterval` 限制，驱动只决定成败与回执如何产生，不提升吞吐。配置分层、部署与验证命令见 `deploy/RUNBOOK.md`。
 
 ## 台账去重外置到 Redis
 

@@ -96,8 +96,8 @@ queue:
   maxSize: 100
 
 # 发送驱动：端口轮到本条短信后，由谁决定成败与回执。三者共用端口队列、sendInterval 和台账，SIMBANK 链路不变。
-# simulated=本地随机（旧行为）；porth=提交 Porth 由外部回调产生终态；script=按剧本产生终态。
-# channels 可按通道别名灰度覆盖，例如只让 OTP 通道走 porth，其余通道仍走本地模拟。
+# simulated=本地随机（旧行为）；script=按剧本产生终态。
+# channels 可按通道别名灰度覆盖，例如只让 OTP 通道走剧本，其余通道仍走本地模拟。
 # script.delays 必须落在已声明的 1-30 秒整秒梯度内；none 表示永不回执，用于验证超时对账。
 sender:
   default: simulated
@@ -117,18 +117,6 @@ sender:
       - weight: 5
         minMs: 30000
         maxMs: 30000
-
-# Porth 模拟回执：sender 选择 porth 时使用；旧的「只开 porth.enabled」方式仍然兼容。
-# callbackUrl 必须是 Porth 容器可访问的 Observe HTTP 地址，不能写 127.0.0.1。
-# api=kannel：经 Kannel 兼容接口提交，dlr-url 回调带回回执正文里的失败原因；api=rest：旧接口，只带回终态，用于回滚。
-# 未写 api 时按 rest 处理。statusUrl 是 REST 状态查询地址，kannel 模式下对账补查用，不带消息ID。
-porth:
-  enabled: false
-  api: kannel
-  url: http://porth:13013/cgi-bin/sendsms
-  callbackUrl: http://chat-web-observe-service:5100/porth/webhook
-  statusUrl: http://porth:8080/api/v1/sms/status
-  timeout: 5000
 
 # 服务间调用与网关身份上下文验签配置；从现有服务复制，必须与 Gateway 保持一致。
 # gateway.hooks.simbank 是绝对地址时直连 Hooks 容器：回执突发时不必每次经网关查 Nacos 实例，避免 3s 超时。

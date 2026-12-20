@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config'
 import { createClient, type RedisClientType } from 'redis'
 import { NacosService } from '@wlisfes/chat-web-base-schema/nacos'
 import type { ObserveEnqueueResult, ObserveMessageState, ObserveSubmitResult } from '@wlisfes/chat-web-base-schema/observe'
-import type { ObservePorthPendingStore, PorthPendingRecord } from '@/modules/observe/observe.porth.pending'
 
 /** Redis 台账默认保留 48 小时：覆盖 MQ 重投、回执超时和跨天批量模拟的去重窗口。 */
 export const OBSERVE_LEDGER_REDIS_DEFAULT_TTL_SECONDS = 48 * 60 * 60
@@ -110,12 +109,9 @@ return 1
 /**
  * Redis 台账存储：只存幂等状态，进程内 entry 仍承担 Promise 等待。
  * 连接信息复用 Nacos `redis` 节点，`ledger.redis.enabled` 为唯一开关；未启用时不建立连接。
- * 同时保存 Porth 的待终态记录（ObservePorthPendingStore），供 Observe 对账补查。
  */
 @Injectable()
-export class ObserveRedisLedgerStore
-    implements ObserveLedgerStore, ObservePorthPendingStore, OnApplicationBootstrap, OnApplicationShutdown
-{
+export class ObserveRedisLedgerStore implements ObserveLedgerStore, OnApplicationBootstrap, OnApplicationShutdown {
     private readonly logger = new Logger(ObserveRedisLedgerStore.name)
     private client?: RedisClientType
     private options: ObserveLedgerRedisOptions = {
@@ -210,45 +206,6 @@ export class ObserveRedisLedgerStore
     private getClient(): RedisClientType {
         if (!this.client?.isReady) throw new Error('台账 Redis 客户端未就绪')
         return this.client
-    }
-
-    /** 记下一条已受理、等待终态的 Porth 提交：有序集合按受理时间排队，详情单独存一条并随台账 TTL 过期。 */
-    public async add(record: PorthPendingRecord): Promise<void> {
-        await this.getClient()
-            .multi()
-            .zAdd(this.pendingKey(), { score: record.submittedAt, value: record.msgId })
-            .set(this.porthKey(record.msgId), JSON.stringify(record), { EX: this.options.ttlSeconds })
-            .exec()
-    }
-
-    public async remove(msgId: string): Promise<void> {
-        const client = this.getClient()
-        await client.multi().zRem(this.pendingKey(), msgId).del(this.porthKey(msgId)).exec()
-    }
-
-    /** 取受理时间早于 before 的记录；详情已过期的不完整成员顺手移除。 */
-    public async due(before: number, limit: number): Promise<PorthPendingRecord[]> {
-        const client = this.getClient()
-        const msgIds = await client.zRangeByScore(this.pendingKey(), '-inf', before, { LIMIT: { offset: 0, count: limit } })
-        if (!msgIds.length) return []
-        const details = (await client.mGet(msgIds.map(msgId => this.porthKey(msgId)))) as unknown[]
-        const records: PorthPendingRecord[] = []
-        const stale: string[] = []
-        msgIds.forEach((msgId, index) => {
-            const detail = typeof details[index] === 'string' ? (details[index] as string) : null
-            if (!detail) stale.push(msgId)
-            else records.push(JSON.parse(detail) as PorthPendingRecord)
-        })
-        if (stale.length) await client.zRem(this.pendingKey(), stale)
-        return records
-    }
-
-    private pendingKey(): string {
-        return `${this.options.keyPrefix}porth:pending`
-    }
-
-    private porthKey(msgId: string): string {
-        return `${this.options.keyPrefix}porth:${msgId}`
     }
 
     private key(msgId: string): string {
