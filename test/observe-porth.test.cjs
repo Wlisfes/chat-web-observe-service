@@ -60,6 +60,14 @@ test('Porth 终态转成 SIMBANK 回执，非终态和缺少定位参数时忽�
     assert.equal(resolvePorthReceipt({ status: 'failed' }, query).sendStatus, 'failed')
     assert.equal(resolvePorthReceipt({ status: 'expired' }, query).statusCode, 'EXPIRED')
     assert.equal(resolvePorthReceipt({ status: 'sent' }, query), undefined)
+    assert.equal(delivered.statusMessage, '运营商回执：短信已送达（DELIVRD）')
+    assert.equal(resolvePorthReceipt({ status: 'failed' }, query).statusMessage, '运营商回执：短信未送达（UNDELIV）')
+    assert.equal(resolvePorthReceipt({ status: 'expired' }, query).statusMessage, '运营商回执：消息已过期，未在有效期内送达（EXPIRED）')
+    for (const status of ['delivered', 'failed', 'expired']) {
+        const message = resolvePorthReceipt({ status }, query).statusMessage
+        assert.doesNotMatch(message, /Porth|模拟/)
+        assert.match(message, /运营商回执/)
+    }
     assert.equal(resolvePorthReceipt({ status: 'queued' }, query), undefined)
     assert.equal(resolvePorthReceipt({ status: 'delivered' }, { ...query, msgKeyId: 0 }), undefined)
     assert.equal(resolvePorthReceipt({ status: 'delivered' }, { ...query, msgId: '' }), undefined)

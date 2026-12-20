@@ -77,11 +77,15 @@ export function porthCallbackUrl(base: string, target: PorthCallbackTarget): str
     return url.toString()
 }
 
-/** Porth 终态 → SIMBANK 回执状态；其余状态返回 undefined，不产生回执。 */
+/**
+ * Porth 终态 → SIMBANK 回执状态；其余状态返回 undefined，不产生回执。
+ * 文案按运营商 DLR 回执口径书写，不暴露模拟器与"模拟设备"等实现细节：它会随 status_message
+ * 写回发送记录并展示在业务界面上。回执来源靠 statusCode 与 Observe 日志区分。
+ */
 const PORTH_TERMINAL_STATUS: Record<string, { sendStatus: 'delivered' | 'failed'; statusCode: string; statusMessage: string }> = {
-    delivered: { sendStatus: 'delivered', statusCode: 'DELIVERED', statusMessage: 'Porth 模拟设备已送达' },
-    failed: { sendStatus: 'failed', statusCode: 'FAILED', statusMessage: 'Porth 模拟设备送达失败' },
-    expired: { sendStatus: 'failed', statusCode: 'EXPIRED', statusMessage: 'Porth 模拟设备送达超时' }
+    delivered: { sendStatus: 'delivered', statusCode: 'DELIVERED', statusMessage: '运营商回执：短信已送达（DELIVRD）' },
+    failed: { sendStatus: 'failed', statusCode: 'FAILED', statusMessage: '运营商回执：短信未送达（UNDELIV）' },
+    expired: { sendStatus: 'failed', statusCode: 'EXPIRED', statusMessage: '运营商回执：消息已过期，未在有效期内送达（EXPIRED）' }
 }
 
 /**
