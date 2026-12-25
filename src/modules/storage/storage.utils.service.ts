@@ -33,11 +33,6 @@ export interface StorageObjectKeyInput {
     key: string
 }
 
-export interface StoragePutObjectInput extends StorageObjectKeyInput {
-    contentBase64: string
-    contentType?: string
-}
-
 export interface StorageListObjectInput {
     prefix?: string
     delimiter?: string
@@ -74,18 +69,6 @@ export function normalizePrefix(value?: string): string {
         return ''
     }
     return normalizeObjectKey(value)
-}
-
-/** 校验 Base64 后的文件内容，并转回原始字节。 */
-export function decodeObjectContent(value: string | undefined): Buffer {
-    if (typeof value !== 'string' || !value.trim()) {
-        throw new BadRequestException('文件内容不能为空')
-    }
-    const buffer = Buffer.from(value, 'base64')
-    if (buffer.length === 0) {
-        throw new BadRequestException('文件内容不能为空')
-    }
-    return buffer
 }
 
 /** 拒绝 ASCII 控制字符，避免对象键被截断或注入。 */
@@ -137,29 +120,6 @@ export class StorageUtilsService {
     /** 当前使用的存储桶。 */
     public getBucket(): string {
         return this.config.bucket
-    }
-
-    /** 写入对象字节，返回对象元数据。 */
-    public async putObject(input: StoragePutObjectInput): Promise<StorageObjectMetadata> {
-        const key = normalizeObjectKey(input.key)
-        const buffer = decodeObjectContent(input.contentBase64)
-        if (buffer.length > StorageConst.STORAGE_MAX_UPLOAD_BYTES) {
-            throw new PayloadTooLargeException('经存储服务上传的对象不能超过20MB，请改用预签名上传')
-        }
-        const contentType = input.contentType?.trim() || 'application/octet-stream'
-        try {
-            const result = await this.s3.send(
-                new PutObjectCommand({
-                    Bucket: this.config.bucket,
-                    Key: key,
-                    Body: buffer,
-                    ContentType: contentType
-                })
-            )
-            return this.metadata(key, buffer.length, contentType, result.ETag || '', new Date().toISOString())
-        } catch (error) {
-            throw this.toException(error)
-        }
     }
 
     /** 查询对象元数据。不存在时抛出 404。 */

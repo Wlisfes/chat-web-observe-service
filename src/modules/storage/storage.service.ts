@@ -7,12 +7,6 @@ import type * as StorageDto from '@/modules/storage/dto/storage.dto'
 export class StorageService {
     constructor(private readonly storageUtilsService: StorageUtilsService) {}
 
-    /** 经存储服务中转上传对象。 */
-    public async putObject(input: StorageDto.StoragePutObjectRequestDto): Promise<StorageDto.StoragePutObjectResponseDto> {
-        const object = await this.storageUtilsService.putObject(input)
-        return { ...object, bucket: this.storageUtilsService.getBucket() }
-    }
-
     /** 查询对象元数据。 */
     public async resolveObject(input: StorageDto.StorageObjectKeyRequestDto): Promise<StorageDto.StorageObjectResponseDto> {
         return this.storageUtilsService.headObject(input.key)

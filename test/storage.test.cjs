@@ -39,12 +39,6 @@ test('object key rejects traversal and blank values', () => {
     assert.equal(utils.normalizePrefix('sms/sheet/1/'), 'sms/sheet/1/')
 })
 
-test('base64 content is decoded and blank values are rejected', () => {
-    assert.equal(utils.decodeObjectContent(Buffer.from('hello').toString('base64')).toString(), 'hello')
-    assert.equal(messageOf(() => utils.decodeObjectContent('')).length > 0, true)
-    assert.equal(messageOf(() => utils.decodeObjectContent(undefined)).length > 0, true)
-})
-
 test('aws sdk presigned url uses the public path-style endpoint', async () => {
     const client = options.createStorageGarageClient(config, config.publicEndpoint)
     const url = new URL(
@@ -102,13 +96,4 @@ test('storage utils maps garage errors to business exceptions', () => {
     assert.equal(badGateway.getStatus(), 502)
     const passthrough = service.toException(notFound)
     assert.equal(passthrough, notFound)
-})
-
-test('put object rejects payloads over the transfer limit', async () => {
-    const service = new utils.StorageUtilsService(new S3Client({ region: 'garage' }), new S3Client({ region: 'garage' }), config)
-    const oversized = Buffer.alloc(constants.STORAGE_MAX_UPLOAD_BYTES + 1).toString('base64')
-    await assert.rejects(
-        () => service.putObject({ key: 'a/b.bin', contentBase64: oversized }),
-        error => error.getStatus() === 413
-    )
 })

@@ -10,7 +10,7 @@ Storage 服务只做对象存取，不做业务解析（号码 xlsx 的解析与
 
 | Feign 方法 | 路由（网关前缀 `/feign/storage`） | 说明 |
 | --- | --- | --- |
-| `httpBaseStoragePutObject` | `POST /object/put` | 上传对象，内容 Base64，单对象 ≤ 20MB |
+| `uploadStorageBuffer` | （封装方法，非路由） | 上传统一入口：内部申请预签名地址后把内容直传 Garage，不经服务中转 |
 | `httpBaseStorageObjectResolver` | `POST /object/resolve` | 查询对象元数据（HEAD） |
 | `httpBaseStorageObjectExistResolver` | `POST /object/exist/resolve` | 检查对象是否存在 |
 | `httpBaseStorageObjectDownload` | `POST /object/download` | 下载对象内容并返回 Base64 |
@@ -19,7 +19,7 @@ Storage 服务只做对象存取，不做业务解析（号码 xlsx 的解析与
 | `httpBaseStoragePresignDownload` | `POST /presign/download` | 生成下载预签名地址 |
 | `httpBaseStoragePresignUpload` | `POST /presign/upload` | 生成上传预签名地址 |
 
-对象键由调用方传入，按调用方前缀隔离（例如 SMS 号码文件沿用 `sms/sheet/{userKeyId}/{YYYYMMDD}/{uuid}`）。共享包契约在 `@wlisfes/chat-web-base-schema/feign` 的 `chat-web-storage-service-feign`。
+对象键由调用方传入，按调用方前缀隔离（例如 SMS 号码文件为 `sms/sheet/{uuid}`）。共享包契约在 `@wlisfes/chat-web-base-schema/feign` 的 `chat-web-storage-service-feign`；上传统一调用客户端封装方法 `uploadStorageBuffer`（预签名直传），Base64 中转上传已废弃移除。
 
 ## 配置
 

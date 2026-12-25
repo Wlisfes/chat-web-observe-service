@@ -16,7 +16,9 @@ test('storage feign controller extends the shared storage client manager', () =>
 test('storage feign service exposes all shared storage implementation methods', () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const methods = Object.getOwnPropertyNames(schema.FeignClientStorageManager.prototype).filter(name => name.startsWith('httpBase'))
-    assert.equal(methods.length, 8)
+    assert.equal(methods.length, 7)
+    // Base64 中转上传已废弃，上传统一走封装的预签名直传方法。
+    assert.equal(typeof schema.FeignClientStorageManager.prototype.uploadStorageBuffer, 'function')
     const serviceMethods = Object.getOwnPropertyNames(feignService.FeignService.prototype).filter(name => name.startsWith('httpBase'))
     assert.deepEqual(serviceMethods.sort(), methods.sort())
 })

@@ -7,15 +7,6 @@ import * as StorageDto from '@/modules/storage/dto/storage.dto'
 export class StorageController {
     constructor(private readonly storageService: StorageService) {}
 
-    @ApiServiceDecorator(Post('object/put'), {
-        operation: { summary: '经存储服务上传对象' },
-        request: { source: 'body', type: StorageDto.StoragePutObjectRequestDto },
-        response: { type: StorageDto.StoragePutObjectResponseDto, description: '上传后的对象元数据' }
-    })
-    public async httpBaseStoragePutObject(@Body() input: StorageDto.StoragePutObjectRequestDto) {
-        return this.storageService.putObject(input)
-    }
-
     @ApiServiceDecorator(Post('object/resolve'), {
         operation: { summary: '查询对象元数据' },
         request: { source: 'body', type: StorageDto.StorageObjectKeyRequestDto },

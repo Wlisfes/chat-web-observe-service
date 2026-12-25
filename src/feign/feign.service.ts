@@ -8,14 +8,6 @@ import * as StorageDto from '@/modules/storage/dto/storage.dto'
 export class FeignService implements FeignSchema.FeignClientStorageImplementation {
     constructor(private readonly storageService: StorageService) {}
 
-    /** 经存储服务中转上传对象，内容以 Base64 传递。 */
-    public async httpBaseStoragePutObject(
-        _authorization: string,
-        input: FeignSchema.StoragePutObjectInput
-    ): Promise<FeignSchema.StorageObject> {
-        return this.storageService.putObject(input as StorageDto.StoragePutObjectRequestDto)
-    }
-
     /** 查询对象元数据。 */
     public async httpBaseStorageObjectResolver(
         _authorization: string,

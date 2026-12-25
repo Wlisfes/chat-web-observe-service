@@ -23,37 +23,6 @@ export class StorageObjectResponseDto {
     lastModified: string
 }
 
-/** 上传对象响应：在元数据基础上附带所在存储桶。 */
-export class StoragePutObjectResponseDto extends StorageObjectResponseDto {
-    @ApiProperty({ description: '对象所在存储桶', example: 'web' })
-    bucket: string
-}
-
-/** 经存储服务中转上传的对象内容。Feign 以 JSON base64 传递，因此有体积上限。 */
-export class StoragePutObjectRequestDto {
-    @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
-    @IsString({ message: '对象键必须是字符串' })
-    @IsNotEmpty({ message: '对象键不能为空' })
-    @MaxLength(1024, { message: '对象键不能超过1024个字符' })
-    @Matches(STORAGE_KEY_PATTERN, { message: '对象键不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
-    key: string
-
-    @ApiProperty({ description: '文件内容（Base64 编码）', example: 'UEsDBBQAAAAIA...' })
-    @IsString({ message: '文件内容必须是字符串' })
-    @IsNotEmpty({ message: '文件内容不能为空' })
-    contentBase64: string
-
-    @ApiProperty({
-        description: '对象内容类型',
-        required: false,
-        example: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    })
-    @IsOptional()
-    @IsString({ message: '对象内容类型必须是字符串' })
-    @MaxLength(255, { message: '对象内容类型长度不能超过255位' })
-    contentType?: string
-}
-
 /** 查询、下载和删除对象共用的对象键请求。 */
 export class StorageObjectKeyRequestDto {
     @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })

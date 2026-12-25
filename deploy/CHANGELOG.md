@@ -1,5 +1,10 @@
 # Storage 部署变更记录
 
+## 2026-12-25（更新）：废弃 Base64 中转上传
+
+- 变更内容：移除 `/storage/object/put` 与 `/feign/storage/object/put` 中转端点及 `STORAGE_MAX_UPLOAD_BYTES`；上传统一走共享包封装方法 `uploadStorageBuffer`（内部 `presign/upload` + 直传 Garage）。`main.ts` 请求体限制恢复默认。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.57。
+- 验证命令：`yarn test`（10 项）。
+
 ## 2026-12-25（更新）：放宽中转上传请求体限制
 
 - 变更内容：`main.ts` 将 JSON/urlencoded 请求体限制由默认 100KB 放宽到 50MB，修复 Base64 中转上传触发 `413 PayloadTooLargeError`。Base64 中转仍限 20MB 文件（编码后约 28MB）；大文件推荐使用 `/storage/presign/upload` 预签名直传 Garage（SMS 号码文件已切换）。

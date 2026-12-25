@@ -11,8 +11,6 @@ export const STORAGE_GARAGE_DEFAULT_BUCKET = 'web'
 export const STORAGE_DEFAULT_EXPIRES_IN = 900
 /** 预签名允许的最长有效秒数。 */
 export const STORAGE_MAX_EXPIRES_IN = 86400
-/** 经存储服务中转上传的大小上限；Feign 以 Base64 JSON 传递，控制在可安全 JSON 序列化的大小。 */
-export const STORAGE_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 /** 对象键最大长度，与 Skyline Garage 管理接口保持一致。 */
 export const STORAGE_MAX_OBJECT_KEY_LENGTH = 1024
 
