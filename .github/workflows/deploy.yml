@@ -162,7 +162,15 @@ jobs:
                   docker compose version
                   docker info >/dev/null
                   docker network inspect chat-web-infrastructure >/dev/null
-                  mkdir -p "$DEPLOY_PATH"
+                  if ! mkdir -p "$DEPLOY_PATH" 2>/dev/null; then
+                    # 首次部署时 /opt 下的新目录通常需要人工授权；优先尝试免密 sudo 自动创建。
+                    if command -v sudo >/dev/null && sudo -n mkdir -p "$DEPLOY_PATH" 2>/dev/null; then
+                      sudo -n chown "$(id -un):$(id -gn)" "$DEPLOY_PATH"
+                    else
+                      echo "无法创建部署目录 $DEPLOY_PATH：请在部署主机手工执行 sudo mkdir -p $DEPLOY_PATH && sudo chown $(id -un):$(id -gn) $DEPLOY_PATH 后重试" >&2
+                      exit 1
+                    fi
+                  fi
                   test -w "$DEPLOY_PATH" || { echo "$DEPLOY_PATH is not writable by the runner user" >&2; exit 1; }
 
             - name: Install deployment files
