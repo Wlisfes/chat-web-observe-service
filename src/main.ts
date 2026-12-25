@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { NestFactory } from '@nestjs/core'
 import { NestExpressApplication } from '@nestjs/platform-express'
+import { json, urlencoded } from 'express'
 import { setupSwagger } from '@wlisfes/chat-web-base-schema'
 import { ReadableConsoleLogger, createRequestLoggingMiddleware } from '@wlisfes/chat-web-base-schema/logging'
 import { requestContextMiddleware } from '@wlisfes/chat-web-base-schema/request-context'
@@ -13,6 +14,10 @@ const logger = new ReadableConsoleLogger({
 
 async function bootstrap() {
     const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger })
+    // 中转上传以 Base64 JSON 承载：20MB 上限的文件编码后约 28MB，放宽请求体限制避免 413。
+    // 大文件应使用 /storage/presign/upload 直传 Garage，不经服务中转。
+    app.use(json({ limit: '50mb' }))
+    app.use(urlencoded({ extended: true, limit: '50mb' }))
     app.enableShutdownHooks()
     app.use(requestContextMiddleware)
     app.use(createRequestLoggingMiddleware(process.env.NACOS_SERVICE_NAME))

@@ -1,5 +1,9 @@
 # Storage 部署变更记录
 
+## 2026-12-25（更新）：放宽中转上传请求体限制
+
+- 变更内容：`main.ts` 将 JSON/urlencoded 请求体限制由默认 100KB 放宽到 50MB，修复 Base64 中转上传触发 `413 PayloadTooLargeError`。Base64 中转仍限 20MB 文件（编码后约 28MB）；大文件推荐使用 `/storage/presign/upload` 预签名直传 Garage（SMS 号码文件已切换）。
+
 ## 2026-12-25：由 Observe 改造为存储服务
 
 - 影响机器：`chat-home-server`，Compose 项目 `chat-web-service`。
