@@ -45,6 +45,7 @@ export interface StorageListObjectInput {
 export interface StoragePresignInput extends StorageObjectKeyInput {
     expiresIn?: number
     contentType?: string
+    responseContentDisposition?: string
 }
 
 /** 校验对象键，拒绝空键、斜杠开头、反斜杠、路径穿越和控制字符。 */
@@ -242,10 +243,15 @@ export class StorageUtilsService {
             StorageConst.STORAGE_MAX_EXPIRES_IN
         )
         const contentType = method === 'PUT' ? input.contentType?.trim() || undefined : undefined
+        const responseContentDisposition = method === 'GET' ? input.responseContentDisposition?.trim() || undefined : undefined
         const command =
             method === 'PUT'
                 ? new PutObjectCommand({ Bucket: this.config.bucket, Key: objectKey, ContentType: contentType })
-                : new GetObjectCommand({ Bucket: this.config.bucket, Key: objectKey })
+                : new GetObjectCommand({
+                      Bucket: this.config.bucket,
+                      Key: objectKey,
+                      ResponseContentDisposition: responseContentDisposition
+                  })
         const url = await getSignedUrl(this.publicS3, command, {
             expiresIn,
             signableHeaders: contentType ? new Set(['content-type']) : undefined
