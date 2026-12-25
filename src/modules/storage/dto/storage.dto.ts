@@ -10,6 +10,9 @@ export class StorageObjectResponseDto {
     @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
     key: string
 
+    @ApiProperty({ description: '文件 ID，取对象键末尾一段', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    id: string
+
     @ApiProperty({ description: '对象大小（字节）', example: 2048 })
     size: number
 

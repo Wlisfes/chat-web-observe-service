@@ -48,6 +48,71 @@ test('storage feign client posts through the gateway storage prefix', async () =
     assert.equal(request.init.body, JSON.stringify({ key: 'sms/sheet/a.xlsx' }))
 })
 
+test('uploadStorageBuffer uploads by directory and signs a temporary download url', async () => {
+    const schema = require('@wlisfes/chat-web-base-schema/feign')
+    const config = {
+        get(key, fallback) {
+            const values = { 'gateway.feign.url': 'http://gateway.internal:5000', 'gateway.feign.timeout': 5000 }
+            return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : fallback
+        }
+    }
+    const calls = []
+    const factory = new schema.FeignClientFactory(config, async (url, init) => {
+        calls.push({ url: String(url), body: init.body })
+        const data = String(url).endsWith('/feign/storage/presign/upload')
+            ? {
+                  url: 'https://garage.example/web/sms/sheet/upload?sig=1',
+                  method: 'PUT',
+                  headers: { 'content-type': 'text/plain' },
+                  expiresAt: 't',
+                  bucket: 'web',
+                  key: JSON.parse(init.body).key
+              }
+            : String(url).endsWith('/feign/storage/presign/download')
+              ? {
+                    url: `https://garage.example/web/${JSON.parse(init.body).key}?sig=2`,
+                    method: 'GET',
+                    headers: {},
+                    expiresAt: '2026-12-25T10:15:00.000Z',
+                    bucket: 'web',
+                    key: JSON.parse(init.body).key
+                }
+              : undefined
+        return new Response(JSON.stringify({ data, code: 200, message: '成功' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+        })
+    })
+    const client = factory.create(schema.FeignClientStorageManager)
+    const originalFetch = globalThis.fetch
+    let uploadedUrl
+    globalThis.fetch = async (url, init) => {
+        uploadedUrl = { url: String(url), method: init.method, body: init.body }
+        return new Response('', { status: 200, headers: { etag: '"abc"' } })
+    }
+    try {
+        const result = await client.uploadStorageBuffer('Bearer token', {
+            directory: 'sms/sheet/',
+            buffer: Buffer.from('hello'),
+            contentType: 'text/plain'
+        })
+        assert.match(result.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+        assert.equal(result.key, `sms/sheet/${result.id}`)
+        assert.equal(result.size, 5)
+        assert.equal(result.contentType, 'text/plain')
+        assert.equal(result.etag, 'abc')
+        assert.equal(result.fileUrl, `https://garage.example/web/sms/sheet/${result.id}?sig=2`)
+        assert.equal(result.fileUrlExpiresAt, '2026-12-25T10:15:00.000Z')
+        assert.equal(JSON.parse(calls[0].body).key, `sms/sheet/${result.id}`)
+        assert.equal(JSON.parse(calls[1].body).key, `sms/sheet/${result.id}`)
+        assert.equal(uploadedUrl.url, 'https://garage.example/web/sms/sheet/upload?sig=1')
+        assert.equal(uploadedUrl.method, 'PUT')
+        assert.ok(uploadedUrl.body instanceof Uint8Array)
+    } finally {
+        globalThis.fetch = originalFetch
+    }
+})
+
 test('nacos bootstrap config validates garage and gateway blocks', () => {
     const gateway = ['gateway:', '  feign:', '    service_token: "token"', '  principal:', '    secret: "secret"'].join('\n')
     const garage = [

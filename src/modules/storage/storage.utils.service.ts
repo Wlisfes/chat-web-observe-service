@@ -17,6 +17,8 @@ import type * as StorageDto from '@/modules/storage/dto/storage.dto'
 /** 对象元数据。etag 已去掉首尾引号。 */
 export interface StorageObjectMetadata {
     key: string
+    /** 文件 ID，取对象键末尾一段。 */
+    id: string
     size: number
     contentType: string
     etag: string
@@ -258,9 +260,10 @@ export class StorageUtilsService {
         }
     }
 
-    /** 去掉 ETag 引号，统一成对外元数据。 */
+    /** 去掉 ETag 引号，统一成对外元数据。文件 ID 取对象键末尾一段，上传时即随机 UUID。 */
     private metadata(key: string, size: number, contentType: string, etag: string, lastModified: string): StorageObjectMetadata {
-        return { key, size, contentType, etag: etag.replace(/^"|"$/g, ''), lastModified }
+        const id = key.split('/').pop() ?? ''
+        return { key, id, size, contentType, etag: etag.replace(/^"|"$/g, ''), lastModified }
     }
 
     /** 把 S3 SDK 错误转成中文 HTTP 异常。已是业务异常的原样抛出。 */
