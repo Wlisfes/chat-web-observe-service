@@ -4,8 +4,8 @@ set -eu
 IMAGE=${1:?Usage: deploy.sh IMAGE [COMPOSE_FILE]}
 SERVICE_VERSION=${SERVICE_VERSION:-${IMAGE##*:}}
 COMPOSE_FILE=${2:-compose.yml}
-SERVICE=observe-service
-CONTAINER=chat-web-observe-service
+SERVICE=storage-service
+CONTAINER=chat-web-storage-service
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
 PULL_ATTEMPTS=${PULL_ATTEMPTS:-8}
 
@@ -32,15 +32,9 @@ until docker pull "$IMAGE"; do
     attempt=$((attempt + 1))
 done
 
-# 部署前授权 SRM 只读表，并准备 Nacos 配置；已有配置只校验，不覆盖人工修改。
+# 部署前准备 Nacos 配置（garage 连接从 Nacos garage 节点读取）；已有配置只校验，不覆盖人工修改。
 script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-export OBSERVE_MYSQL_PASSWORD_FILE="$script_dir/.observe-mysql-password"
-sh "$script_dir/bootstrap-database.sh"
-OBSERVE_MYSQL_PASSWORD=$(tr -d '\r\n' < "$OBSERVE_MYSQL_PASSWORD_FILE")
-export OBSERVE_MYSQL_PASSWORD
-export OBSERVE_MYSQL_USERNAME=${OBSERVE_MYSQL_USERNAME:-chat_web_observe_service}
 docker run --rm --network host --env-file .env \
-    -e OBSERVE_MYSQL_PASSWORD -e OBSERVE_MYSQL_USERNAME \
     -v "$script_dir/bootstrap-nacos-config.cjs:/app/bootstrap-nacos-config.cjs:ro" \
     -w /app node:22-alpine node bootstrap-nacos-config.cjs
 
@@ -55,12 +49,7 @@ while [ "$elapsed" -lt "$HEALTH_TIMEOUT" ]; do
     case "$state" in
         healthy)
             if ! docker exec "$CONTAINER" node -e "require('http').get('http://127.0.0.1:5100/health', response => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"; then
-                echo "Observe health endpoint failed after the container became healthy." >&2
-                rollback
-                exit 1
-            fi
-            if ! docker exec "$CONTAINER" node -e "const s=require('net').connect(5101,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"; then
-                echo "Observe TCP 5101 is not listening." >&2
+                echo "Storage health endpoint failed after the container became healthy." >&2
                 rollback
                 exit 1
             fi

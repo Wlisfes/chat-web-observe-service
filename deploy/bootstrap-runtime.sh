@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Observe 运行时只需要启动参数和 Nacos 连接参数；数据库和 TCP 配置全部由 Nacos 管理。
-DEPLOY_PATH=${1:-/opt/chat-web-observe-service}
+# Storage 运行时只需要启动参数和 Nacos 连接参数；garage 连接配置由 Nacos garage 节点提供。
+DEPLOY_PATH=${1:-/opt/chat-web-storage-service}
 ENV_FILE="$DEPLOY_PATH/.env"
 
 read_value() {
@@ -20,8 +20,8 @@ valid_value() {
 }
 
 find_infrastructure_env() {
-    if [ -n "${OBSERVE_INFRA_ENV_SOURCE:-}" ] && [ -f "$OBSERVE_INFRA_ENV_SOURCE" ]; then
-        printf '%s' "$OBSERVE_INFRA_ENV_SOURCE"
+    if [ -n "${STORAGE_INFRA_ENV_SOURCE:-}" ] && [ -f "$STORAGE_INFRA_ENV_SOURCE" ]; then
+        printf '%s' "$STORAGE_INFRA_ENV_SOURCE"
         return
     fi
     for candidate in /opt/chat-web-finance-service/.env /opt/chat-web-gateway-service/.env; do
@@ -67,14 +67,13 @@ temporary_env=$(mktemp "$DEPLOY_PATH/.env.XXXXXX")
 {
     printf 'NODE_ENV=%s\n' "$(resolve_value NODE_ENV production)"
     printf 'PORT=5100\n'
-    printf 'OBSERVE_TCP_PORT=5101\n'
     printf 'TZ=%s\n' "$(resolve_value TZ Asia/Shanghai)"
     printf 'BIND_ADDRESS=%s\n' "$(resolve_value BIND_ADDRESS 0.0.0.0)"
     printf 'DOCKER_NETWORK=%s\n' "$(resolve_value DOCKER_NETWORK chat-web-infrastructure)"
     printf '\n'
     printf 'NACOS_SERVER=%s\n' "$(resolve_value NACOS_SERVER chat-web-nacos:8848)"
     printf 'NACOS_NAMESPACE=%s\n' "$namespace"
-    printf 'NACOS_CONFIG_DATA_ID=%s\n' "$(resolve_value NACOS_CONFIG_DATA_ID chat-web-observe-service.yaml)"
+    printf 'NACOS_CONFIG_DATA_ID=%s\n' "$(resolve_value NACOS_CONFIG_DATA_ID chat-web-storage-service.yaml)"
     printf 'NACOS_USERNAME=%s\n' "$(resolve_value NACOS_USERNAME)"
     printf 'NACOS_PASSWORD=%s\n' "$(resolve_value NACOS_PASSWORD)"
     printf 'NACOS_REGISTER_ENABLED=true\n'
@@ -85,11 +84,11 @@ temporary_env=$(mktemp "$DEPLOY_PATH/.env.XXXXXX")
     if [ -n "$register_ip" ]; then
         printf 'NACOS_REGISTER_IP=%s\n' "$register_ip"
     fi
-    printf 'NACOS_SERVICE_NAME=chat-web-observe-service\n'
+    printf 'NACOS_SERVICE_NAME=chat-web-storage-service\n'
     # HTTP 只供本机健康检查和 Swagger，固定绑定 127.0.0.1。
     printf 'HOST_BIND_IP=127.0.0.1\n'
 } > "$temporary_env"
 chmod 600 "$temporary_env"
 mv "$temporary_env" "$ENV_FILE"
 
-echo 'Observe 运行时启动参数已准备，数据库和 TCP 配置由 Nacos 提供'
+echo 'Storage 运行时启动参数已准备，garage 连接配置由 Nacos 提供'

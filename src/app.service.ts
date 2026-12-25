@@ -6,21 +6,21 @@ import * as HealthDto from '@/health/dto/health.dto'
 export class AppService {
     constructor(private readonly healthService: HealthService) {}
 
-    /**模拟发送服务信息。*/
-    public async httpBaseObserveResolverService(): Promise<string> {
-        return 'Chat Web Observe Service'
+    /** 存储服务信息。 */
+    public async httpBaseStorageResolverService(): Promise<string> {
+        return 'Chat Web Storage Service'
     }
 
-    /**模拟发送服务存活状态。*/
-    public async httpBaseObserveLiveHealth(): Promise<HealthDto.ServiceLivenessResponseDto> {
+    /** 存储服务存活状态。 */
+    public async httpBaseStorageLiveHealth(): Promise<HealthDto.ServiceLivenessResponseDto> {
         return this.healthService.getLiveness()
     }
 
-    /**模拟发送服务就绪状态。*/
-    public async httpBaseObserveReadyHealth(): Promise<HealthDto.ServiceReadinessResponseDto> {
+    /** 存储服务就绪状态。 */
+    public async httpBaseStorageReadyHealth(): Promise<HealthDto.ServiceReadinessResponseDto> {
         const result = await this.healthService.getReadiness()
         if (result.status !== 'UP') {
-            throw new ServiceUnavailableException({ message: '模拟发送服务尚未就绪', data: result })
+            throw new ServiceUnavailableException({ message: '存储服务尚未就绪', data: result })
         }
         return result
     }

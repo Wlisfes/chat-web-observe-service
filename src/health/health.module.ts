@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
+import { StorageModule } from '@/modules/storage/storage.module'
 import { HealthService } from '@/health/health.service'
 
-@Module({ providers: [HealthService], exports: [HealthService] })
+@Module({ imports: [StorageModule], providers: [HealthService], exports: [HealthService] })
 export class HealthModule {}

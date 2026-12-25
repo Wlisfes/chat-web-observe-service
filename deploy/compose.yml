@@ -7,9 +7,9 @@ x-logging: &default-logging
     max-file: "30"
 
 services:
-  observe-service:
+  storage-service:
     image: ${IMAGE:?IMAGE is required}
-    container_name: chat-web-observe-service
+    container_name: chat-web-storage-service
     # 限制容器 CPU 与内存峰值，防止单服务异常占用拖慢本机其他服务
     mem_limit: 512m
     memswap_limit: 512m
@@ -22,14 +22,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5100
-      OBSERVE_TCP_PORT: 5101
       TZ: ${TZ:-Asia/Shanghai}
-    # HTTP 只用于健康检查和 Swagger；TCP 5101 只在 Docker 网络内供 Dispatch 访问，不映射到主机。
+    # HTTP 用于健康检查、Swagger 和 Docker 网络内的服务间调用。
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:5100:5100'
     expose:
       - '5100'
-      - '5101'
     networks:
       - infrastructure
     stop_grace_period: 20s

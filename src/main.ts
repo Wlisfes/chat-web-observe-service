@@ -1,14 +1,10 @@
 import 'dotenv/config'
 import { NestFactory } from '@nestjs/core'
-import { ConfigService } from '@nestjs/config'
-import { MicroserviceOptions } from '@nestjs/microservices'
 import { NestExpressApplication } from '@nestjs/platform-express'
 import { setupSwagger } from '@wlisfes/chat-web-base-schema'
 import { ReadableConsoleLogger, createRequestLoggingMiddleware } from '@wlisfes/chat-web-base-schema/logging'
 import { requestContextMiddleware } from '@wlisfes/chat-web-base-schema/request-context'
 import { AppModule } from '@/app.module'
-import { resolveObserveTcpOptions } from '@/modules/observe/observe.constants'
-import { ObserveTcpServer } from '@/modules/observe/observe.server'
 
 const logger = new ReadableConsoleLogger({
     NODE_ENV: process.env.NODE_ENV,
@@ -20,18 +16,13 @@ async function bootstrap() {
     app.enableShutdownHooks()
     app.use(requestContextMiddleware)
     app.use(createRequestLoggingMiddleware(process.env.NACOS_SERVICE_NAME))
-    // Nacos 配置在模块初始化时已加载，这里读取 TCP 监听地址。
-    const tcp = resolveObserveTcpOptions(app.get(ConfigService).get('tcp'), process.env)
-    app.connectMicroservice<MicroserviceOptions>({ strategy: new ObserveTcpServer(tcp) })
-    await app.startAllMicroservices()
-    logger.log(`Observe TCP 服务已监听：${tcp.host}:${tcp.port}`)
     return await setupSwagger(app, {
-        title: 'Chat Web Observe 服务 API',
-        description: '模拟发送服务基础接口',
+        title: 'Chat Web Storage 服务 API',
+        description: '存储服务基础接口',
         port: process.env.PORT,
         NODE_ENV: process.env.NODE_ENV ?? 'development'
     }).then(async event => {
-        logger.log(`Chat Web Observe 服务启动[${event.NODE_ENV}]：http://127.0.0.1:${event.port}`)
+        logger.log(`Chat Web Storage 服务启动[${event.NODE_ENV}]：http://127.0.0.1:${event.port}`)
         logger.log(`Swagger 文档：http://127.0.0.1:${event.port}/api/swagger`)
     })
 }

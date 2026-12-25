@@ -1,15 +1,22 @@
 'use strict'
 
-/** 部署前准备 Observe Nacos 配置。已有配置只校验，不覆盖人工修改；Observe 只走 TCP，不追加网关路由。 */
+/**
+ * 存储服务部署前 Nacos 配置校准。
+ *
+ * 存储服务只依赖 Nacos 中的 `garage`（Garage S3 连接）与 `gateway`（服务间调用与网关身份验签）节点。
+ * `garage` 从现有服务配置（SMS/Skyline）复制；已有配置只校验不覆盖，避免部署过程改掉人工维护的连接参数。
+ */
+
+const DEFAULT_DATA_ID = 'chat-web-storage-service.yaml'
+const DEFAULT_SERVER_PORT = 5100
+const DEFAULT_PUBLIC_ENDPOINT = 'https://chat-web-garage.lisfes.cn'
+/** garage 节点来源：SMS 与 Skyline 已接入 Garage 的对象存储，配置里有完整连接参数。 */
+const GARAGE_SOURCE_DATA_IDS = ['chat-web-sms-service.yaml', 'chat-web-skyline-service.yaml', 'chat-web-sms-service-development.yaml']
 
 function required(name, environment = process.env) {
     const value = environment[name]
     if (typeof value !== 'string' || !value.trim()) throw new Error(`缺少环境变量：${name}`)
     return value.trim()
-}
-
-function scalar(value) {
-    return JSON.stringify(value)
 }
 
 function getBaseUrl(environment = process.env) {
@@ -69,130 +76,86 @@ function topLevelBlock(content, name) {
     return lines.slice(start, end).join('\n').trimEnd()
 }
 
-function createObserveConfig(source, environment = process.env) {
-    const gateway = topLevelBlock(source, 'gateway')
-    const rabbitmq = topLevelBlock(source, 'rabbitmq')
-    const redis = topLevelBlock(source, 'redis')
-    if (!gateway || !rabbitmq) throw new Error('来源 Nacos 配置缺少 gateway 或 rabbitmq，无法生成 Observe 配置')
-    if (!/vhost:\s*"?\/chat-sms"?/.test(rabbitmq)) throw new Error('来源 RabbitMQ 配置 vhost 必须为 /chat-sms')
+function createStorageConfig(gateway, garage) {
     return `# 服务监听配置。
 server:
-  # 容器内 HTTP 监听端口：健康检查和 Swagger。
-  port: 5100
-
-# TCP 监听配置：Dispatch 通过 Docker 网络调用 chat-web-observe-service:5101。
-tcp:
-  host: "0.0.0.0"
-  port: 5101
-
-# 模拟发送参数：设备耗时区间（毫秒）和随机失败比例（0-1）；修改后立即生效。
-simulate:
-  delayMin: 100
-  delayMax: 500
-  failureRate: 0
-
-# 端口发送队列：每个端口最多排队的短信数，超过时 Dispatch 换端口提交。
-queue:
-  maxSize: 100
-
-# 发送驱动：端口轮到本条短信后，由谁决定成败与回执。三者共用端口队列、sendInterval 和台账，SIMBANK 链路不变。
-# simulated=本地随机（旧行为）；script=按剧本产生终态。
-# channels 可按通道别名灰度覆盖，例如只让 OTP 通道走剧本，其余通道仍走本地模拟。
-# script.delays 必须落在已声明的 1-30 秒整秒梯度内；none 表示永不回执，用于验证超时对账。
-sender:
-  default: simulated
-  channels: {}
-  script:
-    outcomes:
-      delivered: 90
-      failed: 8
-      none: 2
-    delays:
-      - weight: 80
-        minMs: 1000
-        maxMs: 3000
-      - weight: 15
-        minMs: 10000
-        maxMs: 30000
-      - weight: 5
-        minMs: 30000
-        maxMs: 30000
+  # 容器内 HTTP 监听端口：健康检查、Swagger 和服务间调用。
+  port: ${DEFAULT_SERVER_PORT}
 
 # 服务间调用与网关身份上下文验签配置；从现有服务复制，必须与 Gateway 保持一致。
-# gateway.hooks.simbank 是绝对地址时直连 Hooks 容器：回执突发时不必每次经网关查 Nacos 实例，避免 3s 超时。
-# 外部设备回执仍走网关 /api/observe/simbank/webhook，两条路径互不冲突。
-${withSimbankWebhook(gateway)}
+${gateway}
 
-# 成功回执先写入 /chat-sms 的延迟队列，到期后由 Observe 推送到 Hooks；账号从 Dispatch 复制。
-${withPrefetchTen(rabbitmq)}
-
-# 台账外置用的 Redis 连接：复用其他服务的 redis 节点，但固定使用 Observe 自己的逻辑库 8。
-${withObserveRedis(redis)}
-
-# 设备侧去重台账：enabled=true 时按 msgId 在 Redis 原子领取，跨重启、跨实例不重复发送；关闭时只用进程内台账。
-ledger:
-  redis:
-    enabled: false
-    ttlSeconds: 172800
-    keyPrefix: "chat-web-observe:ledger:"
-
-# Observe 只读 SRM 设备短信记录、设备和端口；账号只授权这三张表的 SELECT。
-database:
-  chat-web-srm:
-    host: ${scalar(environment.OBSERVE_MYSQL_HOST?.trim() || 'mysql')}
-    port: ${Number(environment.OBSERVE_MYSQL_PORT || 3306)}
-    database: "chat-web-srm"
-    username: ${scalar(required('OBSERVE_MYSQL_USERNAME', environment))}
-    password: ${scalar(required('OBSERVE_MYSQL_PASSWORD', environment))}
-    charset: "utf8mb4"
-    timezone: "+08:00"
+# Garage S3 连接配置：存储服务统一对接 Garage，并向其他服务提供对象存取能力。
+# endpoint 同机走 Docker 网络，publicEndpoint 用于预签名（主机参与签名，不能换成内网地址）。
+${garage}
 `
 }
 
-function withPrefetchTen(rabbitmq) {
-    if (/^\s+prefetch:/m.test(rabbitmq)) return rabbitmq.replace(/prefetch:\s*\d+/, 'prefetch: 10')
-    return `${rabbitmq.trimEnd()}` + "\n  prefetch: 10"
-}
-
-function withObserveRedis(redis) {
-    let block = redis ?? 'redis:\n  host: chat-web-redis'
-    if (!/^\s+port:/m.test(block)) block += '\n  port: 6379'
-    if (/^\s+database:/m.test(block)) block = block.replace(/^\s+database:.*$/m, '  database: 8')
-    else block += '\n  database: 8'
-    return block
-}
-
-function withSimbankWebhook(gateway) {
-    if (/^\s+hooks:/m.test(gateway) && /simbank:/.test(gateway)) return gateway
-    return `${gateway.trimEnd()}\n  hooks:\n    simbank: http://chat-web-hooks-service:5110/simbank/webhook\n`
-}
-
-function validateObserveConfig(content) {
-    if (!/^\s+port:\s*5100\s*$/m.test(content)) throw new Error('Observe Nacos 配置缺少 server.port: 5100')
-    if (!/^tcp:/m.test(content) || !/^\s+port:\s*5101\s*$/m.test(content)) throw new Error('Observe Nacos 配置缺少 tcp.port: 5101')
-    if (!content.includes('chat-web-srm:')) throw new Error('Observe Nacos 配置缺少 database.chat-web-srm')
-    if (!/^rabbitmq:/m.test(content) || !content.includes('/chat-sms')) throw new Error('Observe Nacos 配置缺少 rabbitmq（vhost /chat-sms）')
-    if (!/prefetch:\s*10\b/.test(content)) throw new Error('Observe RabbitMQ prefetch 必须为 10')
-    if (!content.includes('service_token:') || !content.includes('secret:')) throw new Error('Observe Nacos 配置缺少网关凭据')
+function validateStorageConfig(content) {
+    const serverBlock = topLevelBlock(content, 'server')
+    if (!serverBlock || !new RegExp(`^\\s+port:\\s*${DEFAULT_SERVER_PORT}\\s*$`, 'm').test(serverBlock)) {
+        throw new Error(`Storage Nacos 配置缺少 server.port: ${DEFAULT_SERVER_PORT}`)
+    }
+    const token = content.match(/^\s+service_token:\s*(.*)$/m)?.[1]?.trim()
+    const gatewaySecret = content.match(/^\s+secret:\s*(.*)$/m)?.[1]?.trim()
+    if (!token || !gatewaySecret || token === '""' || gatewaySecret === '""') {
+        throw new Error('Storage Nacos 配置缺少网关凭据')
+    }
+    if (!/^garage:/m.test(content)) {
+        throw new Error('Storage Nacos 配置缺少 garage 节点')
+    }
+    const accessKey = content.match(/^\s+accessKeyId:\s*(.*)$/m)?.[1]?.trim()
+    const secretKey = content.match(/^\s+secretAccessKey:\s*(.*)$/m)?.[1]?.trim()
+    if (!accessKey || !secretKey || accessKey === '""' || secretKey === '""') {
+        throw new Error('Storage Nacos 配置 garage 缺少访问密钥')
+    }
     return content
 }
 
-async function ensureObserveConfig(environment = process.env) {
-    const dataId = environment.NACOS_CONFIG_DATA_ID?.trim() || 'chat-web-observe-service.yaml'
+async function findGarageSource(environment) {
+    for (const dataId of GARAGE_SOURCE_DATA_IDS) {
+        try {
+            const source = await readConfig(dataId, environment)
+            if (!source) continue
+            const garage = topLevelBlock(source, 'garage')
+            if (garage) return { dataId, source, garage }
+        } catch (error) {
+            // 读取来源失败时继续尝试下一个 Data ID；最终都失败再报错。
+        }
+    }
+    throw new Error(`未找到包含 garage 节点的 Nacos 配置（已尝试：${GARAGE_SOURCE_DATA_IDS.join('、')}）`)
+}
+
+/** 来源配置里的 garage 节点可能缺少 publicEndpoint（旧配置未带该字段），补齐为公网预签名地址。 */
+function createGarageBlock(garage) {
+    let block = garage
+        .replace(/^\s+public_endpoint:.*$/m, '')
+        .replace(/\n{2,}/g, '\n')
+        .trimEnd()
+    if (!/^\s+publicEndpoint:/m.test(block)) {
+        block += `\n  publicEndpoint: ${JSON.stringify(DEFAULT_PUBLIC_ENDPOINT)}`
+    }
+    return block
+}
+
+async function ensureStorageConfig(environment = process.env) {
+    const dataId = environment.NACOS_CONFIG_DATA_ID?.trim() || DEFAULT_DATA_ID
     const existing = await readConfig(dataId, environment)
     if (existing) {
-        validateObserveConfig(existing)
+        validateStorageConfig(existing)
         return false
     }
-    const source = await readConfig('chat-web-srm-service.yaml', environment)
-    if (!source) throw new Error('未找到 chat-web-srm-service.yaml，无法复制网关配置')
-    await writeConfig(dataId, validateObserveConfig(createObserveConfig(source, environment)), environment)
+    const { source, garage } = await findGarageSource(environment)
+    const gateway = topLevelBlock(source, 'gateway')
+    if (!gateway) throw new Error('来源服务 Nacos 配置缺少 gateway 节点，无法生成 Storage 配置')
+    const content = createStorageConfig(gateway, createGarageBlock(garage))
+    await writeConfig(dataId, validateStorageConfig(content), environment)
     return true
 }
 
 async function main() {
-    const created = await ensureObserveConfig()
-    process.stdout.write(created ? 'Observe Nacos 配置已创建\n' : 'Observe Nacos 配置已存在且校验通过\n')
+    const created = await ensureStorageConfig()
+    process.stdout.write(created ? 'Storage Nacos 配置已创建\n' : 'Storage Nacos 配置已存在且校验通过\n')
 }
 
 if (require.main === module) {
@@ -202,4 +165,4 @@ if (require.main === module) {
     })
 }
 
-module.exports = { createObserveConfig, validateObserveConfig }
+module.exports = { createStorageConfig, validateStorageConfig, ensureStorageConfig, topLevelBlock }

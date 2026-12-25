@@ -6,21 +6,21 @@ import { HttpResponseModule } from '@wlisfes/chat-web-base-schema/interceptor'
 import { forRootNacosRuntimeOptions, NacosModule } from '@wlisfes/chat-web-base-schema/nacos'
 import { AppController } from '@/app.controller'
 import { AppService } from '@/app.service'
-import { DatabaseModule } from '@/database/database.module'
+import { FeignModule } from '@/feign/feign.module'
 import { HealthModule } from '@/health/health.module'
-import { ObserveModule } from '@/modules/observe/observe.module'
+import { StorageModule } from '@/modules/storage/storage.module'
 
-/** 模拟发送服务：通过 TCP 接收 Dispatch 的发送请求，读取 SRM 库做模拟发送。 */
+/** 存储服务：统一对接 Garage 对象存储，并通过 Feign 向其他服务提供对象存取能力。 */
 @Module({
     imports: [
         HttpResponseModule,
         ConfigModule.forRoot({ isGlobal: true }),
         NacosModule.forRoot(forRootNacosRuntimeOptions(process.env)),
-        DatabaseModule,
         GatewayPrincipalModule,
         AuthorizationModule,
         HealthModule,
-        ObserveModule
+        StorageModule,
+        FeignModule
     ],
     controllers: [AppController],
     providers: [
