@@ -4,6 +4,7 @@ import {
     storageGarageConfigProvider,
     storageGaragePublicClientProvider
 } from '@/modules/storage/storage.options'
+import * as StorageConst from '@/modules/storage/storage.constants'
 import { StorageController } from '@/modules/storage/storage.controller'
 import { StorageService } from '@/modules/storage/storage.service'
 import { StorageUtilsService } from '@/modules/storage/storage.utils.service'
@@ -18,6 +19,12 @@ import { StorageUtilsService } from '@/modules/storage/storage.utils.service'
         StorageService,
         StorageUtilsService
     ],
-    exports: [StorageService, StorageUtilsService]
+    exports: [
+        StorageService,
+        StorageUtilsService,
+        StorageConst.STORAGE_S3,
+        StorageConst.STORAGE_S3_CONFIG,
+        StorageConst.STORAGE_PUBLIC_S3
+    ]
 })
 export class StorageModule {}
