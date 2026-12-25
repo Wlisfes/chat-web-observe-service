@@ -126,6 +126,19 @@ export class StoragePresignRequestDto extends StorageObjectKeyRequestDto {
     @IsString({ message: '对象内容类型必须是字符串' })
     @MaxLength(255, { message: '对象内容类型长度不能超过255位' })
     contentType?: string
+
+    @ApiProperty({
+        description: '下载时覆盖响应头 Content-Disposition；传 inline 让浏览器直接打开预览，不传按对象默认（附件下载）',
+        required: false,
+        example: 'inline'
+    })
+    @IsOptional()
+    @IsString({ message: '响应头 Content-Disposition 必须是字符串' })
+    @MaxLength(255, { message: '响应头 Content-Disposition 长度不能超过255位' })
+    @Matches(/^(?:inline|attachment)(?:;\s*filename\*=?UTF-8''[^;\r\n]{1,200})?$/i, {
+        message: '响应头 Content-Disposition 只能是 inline 或 attachment，可带 UTF-8 文件名'
+    })
+    responseContentDisposition?: string
 }
 
 /** 生成预签名地址响应。 */
