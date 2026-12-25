@@ -19,12 +19,6 @@ import { StorageUtilsService } from '@/modules/storage/storage.utils.service'
         StorageService,
         StorageUtilsService
     ],
-    exports: [
-        StorageService,
-        StorageUtilsService,
-        StorageConst.STORAGE_S3,
-        StorageConst.STORAGE_S3_CONFIG,
-        StorageConst.STORAGE_PUBLIC_S3
-    ]
+    exports: [StorageService, StorageUtilsService, StorageConst.STORAGE_S3, StorageConst.STORAGE_S3_CONFIG, StorageConst.STORAGE_PUBLIC_S3]
 })
 export class StorageModule {}
