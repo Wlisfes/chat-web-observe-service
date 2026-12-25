@@ -1,6 +1,6 @@
 {
     "name": "chat-web-storage-service",
-    "version": "1.0.12",
+    "version": "1.0.13",
     "description": "Chat Web Storage 存储服务",
     "author": "Wlisfes",
     "private": true,
