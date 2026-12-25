@@ -1,5 +1,10 @@
 # Storage 部署变更记录
 
+## 2026-12-25（更新）：对象元数据增加 id
+
+- 变更内容：`StorageObjectResponseDto` / 对象元数据增加 `id`（对象键末尾一段）；`uploadStorageBuffer` 改为按 `directory` 由调用方拼键后直传并签临时下载地址，`id` 即返回的文件 ID。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.58。
+- 验证命令：`yarn test`（11 项）。
+
 ## 2026-12-25（更新）：废弃 Base64 中转上传
 
 - 变更内容：移除 `/storage/object/put` 与 `/feign/storage/object/put` 中转端点及 `STORAGE_MAX_UPLOAD_BYTES`；上传统一走共享包封装方法 `uploadStorageBuffer`（内部 `presign/upload` + 直传 Garage）。`main.ts` 请求体限制恢复默认。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.57。
