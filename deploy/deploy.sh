@@ -38,6 +38,12 @@ docker run --rm --network host --env-file .env \
     -v "$script_dir/bootstrap-nacos-config.cjs:/app/bootstrap-nacos-config.cjs:ro" \
     -w /app node:22-alpine node bootstrap-nacos-config.cjs
 
+# 旧 Observe 服务已下线并改造成 Storage；同机同名端口 5100 会被旧容器占用，首次部署前先停止旧容器。
+if docker inspect chat-web-observe-service >/dev/null 2>&1; then
+    echo 'Stopping legacy chat-web-observe-service container'
+    docker rm -f chat-web-observe-service >/dev/null 2>&1 || true
+fi
+
 if ! compose up -d --no-deps "$SERVICE"; then
     rollback
     exit 1
