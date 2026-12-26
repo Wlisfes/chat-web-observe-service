@@ -1,5 +1,11 @@
 # Storage 部署变更记录
 
+## 2026-12-26（更新）：修复部署迁移脚本无法解析 MySQL 主机名
+
+- 变更内容：`deploy.sh` 执行 `apply-schema-bootstrap.js` 时由 `--network host` 改为 `--network "$DOCKER_NETWORK"`（从 `.env` 读取，缺省 `chat-web-infrastructure`，并校验网络存在）。host 网络无法解析 Docker 网络别名 `mysql`，导致部署报 `getaddrinfo ENOTFOUND mysql`；Nacos 配置引导脚本仍需访问公网 Nacos，保持 `--network host`。同步刷新 `.github/workflows/deployment-files.b64` 快照。
+- 机器侧操作：在 Nacos `chat-web-storage-service.yaml` 补 `database.chat-web-storage` 节点（MySQL 库 `chat-web-storage`、单库账号），重新部署 storage 服务。
+- 验证命令：`sh -n deploy/deploy.sh`；部署后 `docker logs chat-web-storage-service` 应出现服务启动日志，`/health` 返回 200。
+
 ## 2026-12-26（更新）：uploadObject 改为事务内先落库后上传
 
 - 变更内容：`StorageService.uploadObject` 改用 `DataBaseService.transaction()`：在事务内先 `createRecord` 写入 `tb_storage_file`（`createRecord` 新增可选 `manager` 参数，传入时在事务管理器内写库），再 `putObject` 上传 Garage，成功才 `commitTransaction`；上传失败回滚事务，数据库不留下指向不存在对象的记录，未提交前记录对其它连接不可见。落库失败直接回滚，不会上传对象。`StorageService` 注入 `DataBaseService`（由全局 `DatabaseModule` 提供）。
