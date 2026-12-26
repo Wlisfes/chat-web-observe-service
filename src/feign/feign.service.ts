@@ -8,12 +8,20 @@ import * as StorageDto from '@/modules/storage/dto/storage.dto'
 export class FeignService implements FeignSchema.FeignClientStorageImplementation {
     constructor(private readonly storageService: StorageService) {}
 
-    /** 查询对象元数据。 */
+    /** 查询对象元数据，并带上 storage 文件表记录的文件字段（fileId、fileName 等）。 */
     public async httpBaseStorageObjectResolver(
         _authorization: string,
         input: FeignSchema.StorageObjectKeyInput
-    ): Promise<FeignSchema.StorageObject> {
+    ): Promise<FeignSchema.StorageObjectInfo> {
         return this.storageService.resolveObject(input as StorageDto.StorageObjectKeyRequestDto)
+    }
+
+    /** 按文件 ID 查询存储文件信息；文件 ID 即对象键末尾的随机 UUID。 */
+    public async httpBaseStorageFileResolver(
+        _authorization: string,
+        input: FeignSchema.StorageFileIdInput
+    ): Promise<FeignSchema.StorageFileInfoResult | undefined> {
+        return this.storageService.resolveFile(input as StorageDto.StorageFileIdRequestDto)
     }
 
     /** 检查对象是否存在。 */
@@ -46,11 +54,11 @@ export class FeignService implements FeignSchema.FeignClientStorageImplementatio
         return this.storageService.columnObject(input as StorageDto.StorageListObjectRequestDto)
     }
 
-    /** 生成对象下载的预签名地址。 */
+    /** 生成对象下载的预签名地址，并返回 storage 文件表记录（fileId、fileName 等）。 */
     public async httpBaseStoragePresignDownload(
         _authorization: string,
         input: FeignSchema.StoragePresignInput
-    ): Promise<FeignSchema.StoragePresignResult> {
+    ): Promise<FeignSchema.StoragePresignDownloadResult> {
         return this.storageService.presignDownload(input as StorageDto.StoragePresignRequestDto)
     }
 

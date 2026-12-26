@@ -89,8 +89,8 @@ test('presign and object metadata return yyyy-MM-dd HH:mm:ss times', async () =>
     assert.match(meta.lastModified, /^2026-12-25 \d{2}:00:00$/)
     assert.equal(meta.lastModified.includes('T'), false)
     const presigned = await service.presign('GET', { key: 'sms/sheet/a.xlsx', expiresIn: 900 })
-    assert.match(presigned.expiresAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-    assert.equal(presigned.expiresAt.includes('T'), false)
+    assert.match(presigned.expire, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    assert.equal(presigned.expire.includes('T'), false)
     // 下载预签名配套返回 checkUrl；上传预签名没有可预览的下载地址，不返回。
     assert.equal(presigned.checkUrl, utils.buildStorageCheckUrl(presigned.url))
     const uploadPresign = await service.presign('PUT', { key: 'sms/sheet/a.xlsx', contentType: 'image/png' })
@@ -135,6 +135,30 @@ test('buildStorageCheckUrl encodes the download url for kkFileView', () => {
     assert.equal(Buffer.from(base64, 'base64').toString('utf8'), encodeURIComponent(downloadUrl))
     // 原地址里的 & 必须被编码进 url 参数，不能被预览服务当成自己的查询参数。
     assert.equal(rawQuery.includes('&'), false)
+})
+
+test('buildStorageCheckUrl keeps the target url extension visible to kkFileView', () => {
+    // 回归：kkFileView 4.1.0 的 encodeUrlFileName 用 substring(lastIndexOf('/')+1, lastIndexOf('.'))
+    // 从去掉 query 的 url 截文件名，末段没有扩展名时下标为负抛 StringIndexOutOfBoundsException（500）。
+    // 所以 checkUrl 里的目标地址末段必须带扩展名，且不能再追加 fullfilename 等额外 query
+    // （追加会破坏 S3 预签名，Garage 会返回 403）。
+    const downloadUrl = 'https://chat-web-garage.lisfes.cn/web/sms/sheet/189b6195-f2f2-4347-9c83-1c106407ac96.xlsx?X-Amz-Expires=900'
+    const checkUrl = utils.buildStorageCheckUrl(downloadUrl)
+    const rawQuery = checkUrl.split('?url=')[1]
+    const target = Buffer.from(decodeURIComponent(rawQuery), 'base64').toString('utf8')
+    const decodedTarget = decodeURIComponent(target)
+    assert.equal(decodedTarget, downloadUrl)
+    // 末段必须含 `.`，否则 kkFileView 会 500。
+    const path = decodedTarget.split('?')[0]
+    assert.ok(path.lastIndexOf('.') > path.lastIndexOf('/') + 1)
+    // 除了 kkFileView 自己的 url 参数，不能再带任何外露参数。
+    assert.equal(checkUrl.split('?').length, 2)
+})
+
+test('stripFileExtension removes the trailing extension and keeps extension-less names', () => {
+    assert.equal(utils.stripFileExtension('189b6195-f2f2-4347-9c83-1c106407ac96.xlsx'), '189b6195-f2f2-4347-9c83-1c106407ac96')
+    assert.equal(utils.stripFileExtension('189b6195-f2f2-4347-9c83-1c106407ac96'), '189b6195-f2f2-4347-9c83-1c106407ac96')
+    assert.equal(utils.stripFileExtension('.gitignore'), '.gitignore')
 })
 
 test('storage utils maps garage errors to business exceptions', () => {

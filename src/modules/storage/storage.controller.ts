@@ -12,10 +12,25 @@ export class StorageController {
     @ApiServiceDecorator(Post('object/resolve'), {
         operation: { summary: '查询对象元数据' },
         request: { source: 'body', type: StorageDto.StorageObjectKeyRequestDto },
-        response: { type: StorageDto.StorageObjectResponseDto, description: '对象元数据' }
+        response: {
+            type: StorageDto.StorageObjectInfoResponseDto,
+            description: '对象元数据与 storage 文件表记录的文件字段（fileId、fileName、fileKey、fileSize、bucket、source）'
+        }
     })
     public async httpBaseStorageObjectResolver(@Body() input: StorageDto.StorageObjectKeyRequestDto) {
         return this.storageService.resolveObject(input)
+    }
+
+    @ApiServiceDecorator(Post('file/resolve'), {
+        operation: { summary: '按文件 ID 查询文件信息' },
+        request: { source: 'body', type: StorageDto.StorageFileIdRequestDto },
+        response: {
+            type: StorageDto.StorageFileInfoResponseDto,
+            description: '文件信息（fileId、fileName、fileKey、fileSize、bucket、source）'
+        }
+    })
+    public async httpBaseStorageFileResolver(@Body() input: StorageDto.StorageFileIdRequestDto) {
+        return this.storageService.resolveFile(input)
     }
 
     @ApiServiceDecorator(Post('object/exist/resolve'), {
@@ -66,7 +81,10 @@ export class StorageController {
     @ApiServiceDecorator(Post('presign/download'), {
         operation: { summary: '生成下载预签名地址' },
         request: { source: 'body', type: StorageDto.StoragePresignRequestDto },
-        response: { type: StorageDto.StoragePresignResponseDto, description: '下载预签名地址' }
+        response: {
+            type: StorageDto.StoragePresignDownloadResponseDto,
+            description: '下载预签名地址与 storage 文件表记录（fileId、fileName、fileSize、source）'
+        }
     })
     public async httpBaseStoragePresignDownload(@Body() input: StorageDto.StoragePresignRequestDto) {
         return this.storageService.presignDownload(input)

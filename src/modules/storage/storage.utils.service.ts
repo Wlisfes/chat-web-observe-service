@@ -63,11 +63,24 @@ export interface StoragePresignInput extends StorageObjectKeyInput {
  *
  * kkFileView 的 url 参数约定：先把目标地址整体 encodeURIComponent，再 Base64，再 encodeURIComponent 拼进查询串。
  * 三步都不能省，否则签名地址里的 `&`、`=` 会被当成预览服务自己的查询参数截断。
+ *
+ * 目标地址的末段必须带扩展名：kkFileView 4.1.0 的 WebUtils.encodeUrlFileName 用
+ * `substring(lastIndexOf('/') + 1, lastIndexOf('.'))` 从去掉 query 的 URL 截文件名，
+ * 对象键没有扩展名时最后一个 `.` 会落到域名里、下标为负抛 StringIndexOutOfBoundsException（500）。
+ * 因此上传侧的对象键已改为带扩展名；这里的入参约定同样是「末段带扩展名」。
+ * 注意不能改用追加 `fullfilename` 参数的办法兜底：该参数会被拼进签名地址，
+ * 破坏 S3 预签名（实测 Garage 返回 403），历史无扩展名对象只能靠迁移或重新上传解决。
  */
 export function buildStorageCheckUrl(downloadUrl: string): string {
     const encoded = encodeURIComponent(downloadUrl)
     const base64 = Buffer.from(encoded, 'utf8').toString('base64')
     return `${StorageConst.STORAGE_KKFILEVIEW_PREVIEW_URL}?url=${encodeURIComponent(base64)}`
+}
+
+/** 去掉文件名里的扩展名；没有扩展名（或只有前导点）时原样返回。 */
+export function stripFileExtension(name: string): string {
+    const dotIndex = name.lastIndexOf('.')
+    return dotIndex > 0 ? name.slice(0, dotIndex) : name
 }
 
 /** 校验对象键，拒绝空键、斜杠开头、反斜杠、路径穿越和控制字符。 */
@@ -289,7 +302,7 @@ export class StorageUtilsService {
         checkUrl?: string
         method: 'GET' | 'PUT'
         headers: Record<string, string>
-        expiresAt: string
+        expire: string
         bucket: string
         key: string
     }> {
@@ -317,15 +330,15 @@ export class StorageUtilsService {
             checkUrl: method === 'GET' ? buildStorageCheckUrl(url) : undefined,
             method,
             headers: contentType ? { 'content-type': contentType } : {},
-            expiresAt: formatStorageTime(new Date(Date.now() + expiresIn * 1000)),
+            expire: formatStorageTime(new Date(Date.now() + expiresIn * 1000)),
             bucket: this.config.bucket,
             key: objectKey
         }
     }
 
-    /** 去掉 ETag 引号，统一成对外元数据。文件 ID 取对象键末尾一段，上传时即随机 UUID。 */
+    /** 去掉 ETag 引号，统一成对外元数据。文件 ID 取对象键末尾一段（去扩展名），上传时即随机 UUID。 */
     private metadata(key: string, size: number, contentType: string, etag: string, lastModified: string): StorageObjectMetadata {
-        const id = key.split('/').pop() ?? ''
+        const id = stripFileExtension(key.split('/').pop() ?? '')
         return { key, id, size, contentType, etag: etag.replace(/^"|"$/g, ''), lastModified }
     }
 
