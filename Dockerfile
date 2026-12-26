@@ -19,6 +19,7 @@ RUN --mount=type=cache,id=yarn-cache,target=/usr/local/share/.cache/yarn,sharing
 
 FROM dependencies AS builder
 COPY nest-cli.json tsconfig*.json ./
+COPY scripts ./scripts
 COPY src ./src
 RUN yarn build
 
