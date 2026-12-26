@@ -1,5 +1,11 @@
 # Storage 部署变更记录
 
+## 2026-12-26（更新）：file_key 缩短到 varchar(512)，修复唯一索引超长
+
+- 变更内容：共享包 `tb_storage_file.file_key` 由 `varchar(1024)` 改为 `varchar(512)`（InnoDB utf8mb4 唯一索引上限 3072 字节，1024×4=4096 超限导致建表报 `Specified key was too long`）。`STORAGE_MAX_OBJECT_KEY_LENGTH` 同步降为 512、`STORAGE_MAX_FOLDER_LENGTH` 降为 475（对象键为 `folder/随机 UUID`，需预留 UUID 与斜杠）；对象键/前缀/目录前缀 DTO 与错误提示同步更新。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.65。
+- 机器侧操作：重新部署 storage 服务（首次迁移会建 `tb_storage_file` 表）。
+- 验证命令：`yarn build`、`yarn test`（23 项）、`yarn format:check`；部署后 `/health` 返回 200。
+
 ## 2026-12-26（更新）：修复部署迁移脚本无法解析 MySQL 主机名
 
 - 变更内容：`deploy.sh` 执行 `apply-schema-bootstrap.js` 时由 `--network host` 改为 `--network "$DOCKER_NETWORK"`（从 `.env` 读取，缺省 `chat-web-infrastructure`，并校验网络存在）。host 网络无法解析 Docker 网络别名 `mysql`，导致部署报 `getaddrinfo ENOTFOUND mysql`；Nacos 配置引导脚本仍需访问公网 Nacos，保持 `--network host`。同步刷新 `.github/workflows/deployment-files.b64` 快照。
