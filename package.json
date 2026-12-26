@@ -1,6 +1,6 @@
 {
     "name": "chat-web-storage-service",
-    "version": "1.0.18",
+    "version": "1.0.19",
     "description": "Chat Web Storage 存储服务",
     "author": "Wlisfes",
     "private": true,
@@ -31,7 +31,7 @@
         "@nestjs/platform-express": "11.2.3",
         "@nestjs/swagger": "11.4.6",
         "@nestjs/typeorm": "11.0.3",
-        "@wlisfes/chat-web-base-schema": "1.7.70",
+        "@wlisfes/chat-web-base-schema": "1.7.71",
         "amqplib": "2.2.0",
         "class-transformer": "0.5.1",
         "class-validator": "0.15.1",
