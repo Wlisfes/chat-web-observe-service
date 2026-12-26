@@ -65,7 +65,7 @@ export function normalizeObjectKey(value: string): string {
         throw new BadRequestException('对象键不能为空')
     }
     if (key.length > StorageConst.STORAGE_MAX_OBJECT_KEY_LENGTH) {
-        throw new BadRequestException('对象键不能超过1024个字符')
+        throw new BadRequestException(`对象键不能超过${StorageConst.STORAGE_MAX_OBJECT_KEY_LENGTH}个字符`)
     }
     if (key.startsWith('/') || key.includes('\\') || key.split('/').includes('..')) {
         throw new BadRequestException('对象键不能以斜杠开头，也不能包含路径穿越')

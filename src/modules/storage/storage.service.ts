@@ -155,7 +155,7 @@ export class StorageService {
         const value = folder?.trim().replace(/^\/+|\/+$/g, '') ?? ''
         if (!value) return ''
         if (value.length > StorageConst.STORAGE_MAX_FOLDER_LENGTH) {
-            throw new BadRequestException('目录前缀不能超过1024个字符')
+            throw new BadRequestException(`目录前缀不能超过${StorageConst.STORAGE_MAX_FOLDER_LENGTH}个字符`)
         }
         return value
     }

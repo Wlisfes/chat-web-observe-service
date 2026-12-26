@@ -3,7 +3,7 @@ import { Type } from 'class-transformer'
 import { IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator'
 
 /** 对象键和前缀的统一规则：不以斜杠开头，禁止反斜杠、路径穿越和控制字符。 */
-const STORAGE_KEY_PATTERN = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*\\)[^\u0000-\u001f\u007f]{1,1024}$/
+const STORAGE_KEY_PATTERN = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*\\)[^\u0000-\u001f\u007f]{1,512}$/
 
 /** 存储对象元数据：上传、查询对象以及列表返回的单个对象。 */
 export class StorageObjectResponseDto {
@@ -31,7 +31,7 @@ export class StorageObjectKeyRequestDto {
     @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
     @IsString({ message: '对象键必须是字符串' })
     @IsNotEmpty({ message: '对象键不能为空' })
-    @MaxLength(1024, { message: '对象键不能超过1024个字符' })
+    @MaxLength(512, { message: '对象键不能超过512个字符' })
     @Matches(STORAGE_KEY_PATTERN, { message: '对象键不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
     key: string
 }
@@ -65,7 +65,7 @@ export class StorageListObjectRequestDto {
     @ApiProperty({ description: '对象键前缀；空字符串表示从桶根开始', required: false, example: 'sms/sheet/' })
     @IsOptional()
     @IsString({ message: '前缀必须是字符串' })
-    @MaxLength(1024, { message: '前缀不能超过1024个字符' })
+    @MaxLength(512, { message: '前缀不能超过512个字符' })
     @Matches(STORAGE_KEY_PATTERN, { message: '前缀不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
     prefix?: string
 
@@ -186,7 +186,7 @@ export class StorageUploadObjectRequestDto {
     })
     @IsOptional()
     @IsString({ message: '目录前缀必须是字符串' })
-    @MaxLength(1024, { message: '目录前缀不能超过1024个字符' })
+    @MaxLength(475, { message: '目录前缀不能超过475个字符' })
     @Matches(STORAGE_KEY_PATTERN, { message: '目录前缀不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
     folder?: string
 

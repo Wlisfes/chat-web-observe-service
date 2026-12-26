@@ -11,10 +11,10 @@ export const STORAGE_GARAGE_DEFAULT_BUCKET = 'web'
 export const STORAGE_DEFAULT_EXPIRES_IN = 900
 /** 预签名允许的最长有效秒数。 */
 export const STORAGE_MAX_EXPIRES_IN = 86400
-/** 对象键最大长度，与 Skyline Garage 管理接口保持一致。 */
-export const STORAGE_MAX_OBJECT_KEY_LENGTH = 1024
-/** 目录前缀最大长度。 */
-export const STORAGE_MAX_FOLDER_LENGTH = 1024
+/** 对象键最大长度，与 tb_storage_file.file_key 的 varchar(512) 唯一索引保持一致（utf8mb4 下 512*4=2048 字节，未超 3072 上限）。 */
+export const STORAGE_MAX_OBJECT_KEY_LENGTH = 512
+/** 目录前缀最大长度：对象键为 folder/随机 UUID，需为 UUID 与斜杠预留长度。 */
+export const STORAGE_MAX_FOLDER_LENGTH = 475
 /** 对象键目录前缀默认值：不传时对象直接放在桶根目录。 */
 export const STORAGE_DEFAULT_FOLDER = ''
 
