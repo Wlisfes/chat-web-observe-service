@@ -83,7 +83,8 @@ export class StorageService {
     /**
      * 上传对象：按目录生成对象键，在数据库事务内先写入 storage 文件表、再把内容上传到 Garage，成功后才提交事务。
      *
-     * 对象键为「folder/随机 UUID.扩展名」，文件 ID 即该 UUID；文件名由 storage 按内容类型生成。
+     * 对象键为「folder/随机 UUID.扩展名」，文件 ID 即该 UUID；文件名取调用方传入的原始文件名，
+     * 为空时兜底按内容类型生成（fileId + 扩展名），保证历史直接调用方行为不变。
      * 对象键必须带扩展名：kkFileView 4.1.0 的 WebUtils.encodeUrlFileName 会用
      * `substring(lastIndexOf('/')+1, lastIndexOf('.'))` 从无 query 的 URL 里截文件名，
      * 无扩展名时最后一个 `.` 会落到域名里、算出的下标为负导致 StringIndexOutOfBoundsException（500）。
@@ -105,6 +106,7 @@ export class StorageService {
         const contentType = input.contentType?.trim() || 'application/octet-stream'
         const fileExtension = this.resolveFileExtension(contentType)
         const fileKey = `${folder ? `${folder}/${fileId}` : fileId}${fileExtension}`
+        const fileName = this.normalizeFileName(input.fileName) ?? `${fileId}${fileExtension}`
         const queryRunner = await this.database.transaction()
         let record: Awaited<ReturnType<StorageFileUtilsService['createRecord']>>
         try {
@@ -112,7 +114,7 @@ export class StorageService {
             record = await this.storageFileUtilsService.createRecord(
                 {
                     fileKey,
-                    fileName: `${fileId}${fileExtension}`,
+                    fileName,
                     fileSize: content.byteLength,
                     bucket: this.storageUtilsService.getBucket(),
                     source: input.source,
@@ -170,5 +172,18 @@ export class StorageService {
             throw new BadRequestException(`目录前缀不能超过${StorageConst.STORAGE_MAX_FOLDER_LENGTH}个字符`)
         }
         return value
+    }
+
+    /**
+     * 归一化调用方传入的原始文件名：去掉路径部分与控制字符，按 storage 文件表 varchar(255) 截断。
+     *
+     * 浏览器上传时可能带 `C:\fakepath\` 或路径前缀，只保留最后一个路径段；空值返回 undefined，
+     * 由调用方回退为「fileId + 扩展名」，避免历史上已存在的调用方因未传文件名著录出空文件名。
+     */
+    private normalizeFileName(fileName?: string): string | undefined {
+        const baseName = fileName?.split(/[\\/]/).pop() ?? ''
+        const cleaned = baseName.replace(/[\u0000-\u001f\u007f]/g, '').trim()
+        if (!cleaned) return undefined
+        return cleaned.slice(0, 255)
     }
 }

@@ -123,7 +123,8 @@ test('uploadObject uploads bytes, writes the file record and signs a download ur
     assert.match(uploaded[0].key, /^sms\/sheet\/[0-9a-f-]{36}\.csv$/)
     assert.deepEqual(uploaded[0].buffer, content)
     assert.equal(uploaded[0].contentType, 'text/csv')
-    const expectedFileName = uploaded[0].key.split('/').pop()
+    // 调用方传了原始文件名时落库与返回都用原始文件名，不再用 fileId 覆盖。
+    const expectedFileName = 'numbers.csv'
     // 记录在事务 manager 内写入，并先于上传；之后才提交事务并释放连接。
     assert.equal(recorded[0].manager, txManager)
     assert.deepEqual(recorded[0].input, {
@@ -171,6 +172,45 @@ test('uploadObject rejects empty content and supports bucket root', async () => 
     await assert.rejects(() => service.uploadObject({}, Buffer.alloc(0), 'u'), /不能为空/)
     const result = await service.uploadObject({}, Buffer.from('x'), 'u')
     assert.match(result.fileKey, /^[0-9a-f-]{36}$/)
+    // 未传 fileName 时回退为「fileId + 扩展名」，保持历史调用方行为。
+    assert.equal(result.fileName, result.fileId)
+})
+
+test('uploadObject keeps the caller original file name and strips path and control characters', async () => {
+    const { StorageService } = require('../dist/modules/storage/storage.service')
+    const recorded = []
+    const service = new StorageService(
+        {
+            getBucket: () => 'web',
+            putObject: async key => ({ key, id: key, size: 1, contentType: 'application/vnd.ms-excel', etag: '', lastModified: 't' }),
+            presign: async (method, input) => ({
+                url: `https://garage.example/web/${input.key}`,
+                method,
+                headers: {},
+                expire: 't',
+                bucket: 'web',
+                key: input.key
+            })
+        },
+        {
+            createRecord: async input => {
+                recorded.push(input)
+                return { fileId: input.fileKey.split('/').pop(), ...input }
+            }
+        },
+        { transaction: async () => fakeTransaction([]) }
+    )
+    const result = await service.uploadObject(
+        { folder: 'sms/sheet', fileName: 'C:\\fakepath\\1000条86方向号码文件.xlsx', contentType: 'application/vnd.ms-excel' },
+        Buffer.from('x'),
+        'u'
+    )
+    assert.equal(recorded[0].fileName, '1000条86方向号码文件.xlsx')
+    assert.equal(result.fileName, '1000条86方向号码文件.xlsx')
+    // 文件名超出表字段 255 位时截断，避免写库失败。
+    const longName = `${'a'.repeat(300)}.xlsx`
+    const longResult = await service.uploadObject({ fileName: longName }, Buffer.from('x'), 'u')
+    assert.equal(longResult.fileName.length, 255)
 })
 
 test('uploadObject rolls back the file record when uploading to garage fails', async () => {

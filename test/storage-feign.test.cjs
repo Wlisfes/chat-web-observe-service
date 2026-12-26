@@ -145,6 +145,7 @@ test('httpBaseStorageUploadObject uploads raw bytes and returns the storage file
     const client = factory.create(schema.FeignClientStorageManager)
     const result = await client.httpBaseStorageUploadObject('Bearer token', {
         folder: 'sms/sheet',
+        fileName: '1000条号码文件.xlsx',
         buffer: Buffer.from('hello'),
         contentType: 'text/plain',
         source: 'chat-web-sms-service',
@@ -157,15 +158,27 @@ test('httpBaseStorageUploadObject uploads raw bytes and returns the storage file
     assert.equal(calls[0].init.headers.get('authorization'), 'Bearer token')
     // 元数据由框架层自动编码后放入 x-feign-* 请求头，调用方不手工编码请求头。
     assert.equal(calls[0].init.headers.get('x-feign-folder'), encodeURIComponent('sms/sheet'))
+    assert.equal(calls[0].init.headers.get('x-feign-filename'), encodeURIComponent('1000条号码文件.xlsx'))
     assert.equal(calls[0].init.headers.get('x-feign-contenttype'), encodeURIComponent('text/plain'))
     assert.equal(calls[0].init.headers.get('x-feign-source'), encodeURIComponent('chat-web-sms-service'))
     assert.equal(calls[0].init.headers.get('x-feign-createby'), encodeURIComponent('2149446185344106496'))
-    // 文件内容走原始字节请求体，不是 JSON；文件名由 storage 生成，不在请求头中传递。
+    // 文件内容走原始字节请求体，不是 JSON。
     assert.equal(calls[0].init.headers.get('content-type'), 'application/octet-stream')
     assert.equal(calls[0].init.headers.get('x-feign-raw-body'), '1')
-    assert.equal(calls[0].init.headers.get('x-storage-file-name'), null)
     assert.ok(calls[0].init.body instanceof Uint8Array)
     assert.deepEqual(Buffer.from(calls[0].init.body), Buffer.from('hello'))
+
+    // fileName 是 Feign 上传的必填元数据，缺失时调用端直接拒绝，不发出请求。
+    await assert.rejects(
+        () =>
+            client.httpBaseStorageUploadObject('Bearer token', {
+                folder: 'sms/sheet',
+                buffer: Buffer.from('hello'),
+                contentType: 'text/plain'
+            }),
+        /fileName/
+    )
+    assert.equal(calls.length, 1)
 })
 
 test('storage feign controller dispatches upload with the collected raw body and decoded headers', async () => {
@@ -203,6 +216,7 @@ test('storage feign controller dispatches upload with the collected raw body and
         headers: {
             'x-feign-raw-body': schema.FEIGN_RAW_BODY_HEADER_VALUE,
             'x-feign-folder': schema.encodeFeignHeaderValue('sms/sheet'),
+            'x-feign-filename': schema.encodeFeignHeaderValue('1000条号码文件.xlsx'),
             'x-feign-contenttype': schema.encodeFeignHeaderValue('application/vnd.ms-excel'),
             'x-feign-source': schema.encodeFeignHeaderValue('chat-web-sms-service'),
             'x-feign-createby': schema.encodeFeignHeaderValue('2149446185344106496')
@@ -213,6 +227,7 @@ test('storage feign controller dispatches upload with the collected raw body and
     assert.equal(result.fileId, 'fid')
     assert.deepEqual(received[0].authorization, 'Bearer service-token-1234567890')
     assert.equal(received[0].input.folder, 'sms/sheet')
+    assert.equal(received[0].input.fileName, '1000条号码文件.xlsx')
     assert.equal(received[0].input.contentType, 'application/vnd.ms-excel')
     assert.equal(received[0].input.source, 'chat-web-sms-service')
     assert.equal(received[0].input.createBy, '2149446185344106496')
@@ -247,6 +262,7 @@ test('storage feign controller dispatches upload with the collected raw body and
     assert.deepEqual(uploadCalls[0].content, Buffer.from('号码文件'))
     assert.deepEqual(uploadCalls[0].input, {
         folder: 'sms/sheet',
+        fileName: '1000条号码文件.xlsx',
         contentType: 'application/vnd.ms-excel',
         source: 'chat-web-sms-service',
         createBy: 'feign:service-token'
