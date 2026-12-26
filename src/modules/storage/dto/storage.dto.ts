@@ -166,8 +166,8 @@ export class StorageListObjectResponseDto {
 /**
  * 服务间上传对象请求：文件内容在 HTTP 请求体中以原始字节发送，不在 JSON 内 Base64 编码。
  *
- * 对象键由 Storage 按 folder + 随机 UUID 生成；内容类型、来源服务、创建人通过请求头传递。
- * 文件名由 Storage 根据来源信息生成，不在入参中接收。
+ * 对象键由 Storage 按 folder + 随机 UUID 生成；文件名、内容类型、来源服务、创建人通过请求头传递。
+ * 文件名是 Feign 上传的必填入参，缺失时由共享 Feign 分发层拒绝。
  */
 export class StorageUploadObjectRequestDto {
     @ApiProperty({
@@ -180,6 +180,16 @@ export class StorageUploadObjectRequestDto {
     @MaxLength(475, { message: '目录前缀不能超过475个字符' })
     @Matches(STORAGE_KEY_PATTERN, { message: '目录前缀不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
     folder?: string
+
+    @ApiProperty({
+        description: '原始文件名（调用方上传时的文件名），Feign 上传时必填',
+        required: true,
+        example: '1000条号码文件.xlsx'
+    })
+    @IsNotEmpty({ message: '文件名必填' })
+    @IsString({ message: '文件名必须是字符串' })
+    @MaxLength(255, { message: '文件名长度不能超过255位' })
+    fileName: string
 
     @ApiProperty({ description: '对象内容类型；不传默认 application/octet-stream', required: false, example: 'image/png' })
     @IsOptional()

@@ -61,6 +61,7 @@ export class FeignService implements FeignSchema.FeignClientStorageImplementatio
         return this.storageService.uploadObject(
             {
                 folder: input.folder,
+                fileName: input.fileName,
                 contentType: input.contentType,
                 source: input.source,
                 createBy
