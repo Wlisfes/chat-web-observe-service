@@ -61,8 +61,11 @@ export interface StoragePresignInput extends StorageObjectKeyInput {
 /**
  * 把临时下载地址拼成 kkFileView 在线预览地址（checkUrl）。
  *
- * kkFileView 的 url 参数约定：先把目标地址整体 encodeURIComponent，再 Base64，再 encodeURIComponent 拼进查询串。
- * 三步都不能省，否则签名地址里的 `&`、`=` 会被当成预览服务自己的查询参数截断。
+ * kkFileView 的 url 参数约定：目标地址整体 Base64 后再 encodeURIComponent 拼进查询串。
+ * 不能再对目标地址先做一层 encodeURIComponent：编码串里的 `%2F` 会被 kkFileView 4.4 的
+ * TrustHostFilter 当成路径分隔符截断域名解析结果（实测抛 NullPointerException 返回 500）；
+ * 直接 Base64 原始地址可正常进入 officeweb.ftl 的 LuckySheet 流程。
+ * 也不能省掉最外层 encodeURIComponent：Base64 里可能出现 `+`、`/`、`=`，需保证作为查询参数完整传递。
  *
  * 目标地址的末段必须带扩展名：kkFileView 4.1.0 的 WebUtils.encodeUrlFileName 用
  * `substring(lastIndexOf('/') + 1, lastIndexOf('.'))` 从去掉 query 的 URL 截文件名，
@@ -72,8 +75,7 @@ export interface StoragePresignInput extends StorageObjectKeyInput {
  * 破坏 S3 预签名（实测 Garage 返回 403），历史无扩展名对象只能靠迁移或重新上传解决。
  */
 export function buildStorageCheckUrl(downloadUrl: string): string {
-    const encoded = encodeURIComponent(downloadUrl)
-    const base64 = Buffer.from(encoded, 'utf8').toString('base64')
+    const base64 = Buffer.from(downloadUrl, 'utf8').toString('base64')
     return `${StorageConst.STORAGE_KKFILEVIEW_PREVIEW_URL}?url=${encodeURIComponent(base64)}`
 }
 
