@@ -31,14 +31,21 @@ test('storage feign service exposes all shared storage implementation methods', 
     assert.deepEqual(serviceMethods.sort(), methods.sort())
 })
 
-test('storage feign controller registers the upload route with full path', () => {
+test('storage feign controller inherits the upload route and binary dispatch without overriding it', () => {
+    const schema = require('@wlisfes/chat-web-base-schema/feign')
     const { PATH_METADATA, METHOD_METADATA, ROUTE_ARGS_METADATA } = require('@nestjs/common/constants')
+    // 上传路由与参数绑定元数据都来自共享声明，FeignController 不再覆写或复制元数据。
+    assert.equal(Object.getOwnPropertyDescriptor(feign.FeignController.prototype, 'httpBaseStorageUploadObject'), undefined)
     const routePath = Reflect.getMetadata(PATH_METADATA, feign.FeignController.prototype.httpBaseStorageUploadObject)
-    // 子类覆写共享声明方法时必须保留 /feign/storage/object/upload 路由，否则上传接口会从服务里消失。
     assert.equal(routePath, '/feign/storage/object/upload')
     assert.equal(Reflect.getMetadata(METHOD_METADATA, feign.FeignController.prototype.httpBaseStorageUploadObject), 1)
     const routeArgs = Reflect.getMetadata(ROUTE_ARGS_METADATA, feign.FeignController, 'httpBaseStorageUploadObject')
     assert.ok(routeArgs && Object.keys(routeArgs).length > 0)
+    // 共享客户端声明 requestType=binary，FeignWebClient 据此在服务端还原原始字节与请求头元数据。
+    assert.equal(
+        schema.getFeignMethodDefinitions(schema.FeignClientStorageManager).get('httpBaseStorageUploadObject').requestType,
+        'binary'
+    )
 })
 
 test('storage feign client posts through the gateway storage prefix', async () => {
@@ -161,9 +168,19 @@ test('httpBaseStorageUploadObject uploads raw bytes and returns the storage file
     assert.deepEqual(Buffer.from(calls[0].init.body), Buffer.from('hello'))
 })
 
-test('storage feign controller reads the collected raw body and decodes upload headers', async () => {
+test('storage feign controller dispatches upload with the collected raw body and decoded headers', async () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const { RAW_BODY_SYMBOL } = require('@wlisfes/chat-web-base-schema/utils')
+    const serviceConfig = {
+        get(key, fallback) {
+            const values = {
+                'gateway.feign.url': 'http://gateway.internal:5000',
+                'gateway.feign.timeout': 5000,
+                'gateway.feign.service_token': 'service-token-1234567890'
+            }
+            return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : fallback
+        }
+    }
     const received = []
     const feignService = {
         httpBaseStorageUploadObject: async (authorization, input) => {
@@ -179,9 +196,9 @@ test('storage feign controller reads the collected raw body and decodes upload h
             }
         }
     }
-    const controller = Object.create(feign.FeignController.prototype)
-    controller.feignService = feignService
-    // 服务端实际收到的入参：业务字段由中间件从 x-feign-* 请求头解码后注入到入参对象上。
+    // 服务端 Controller 和普通宿主服务一样只在构造函数里注入实现，路由与参数绑定全部继承共享声明。
+    const controller = new feign.FeignController(feignService, serviceConfig)
+    // 服务端实际收到的入参：业务字段由 FeignWebClient 从 x-feign-* 请求头解码后拼回入参对象。
     const request = {
         headers: {
             'x-feign-raw-body': schema.FEIGN_RAW_BODY_HEADER_VALUE,
@@ -192,9 +209,9 @@ test('storage feign controller reads the collected raw body and decodes upload h
         }
     }
     request[RAW_BODY_SYMBOL] = Buffer.from('号码文件')
-    const result = await controller.httpBaseStorageUploadObject('Bearer service-token', request)
+    const result = await controller.httpBaseStorageUploadObject('Bearer service-token-1234567890', request)
     assert.equal(result.fileId, 'fid')
-    assert.deepEqual(received[0].authorization, 'Bearer service-token')
+    assert.deepEqual(received[0].authorization, 'Bearer service-token-1234567890')
     assert.equal(received[0].input.folder, 'sms/sheet')
     assert.equal(received[0].input.contentType, 'application/vnd.ms-excel')
     assert.equal(received[0].input.source, 'chat-web-sms-service')
@@ -207,7 +224,6 @@ test('storage feign controller reads the collected raw body and decodes upload h
     withoutCreateBy[RAW_BODY_SYMBOL] = request[RAW_BODY_SYMBOL]
     await controller.httpBaseStorageUploadObject('Bearer service-token-1234567890', withoutCreateBy)
     assert.equal(received[1].input.createBy, undefined)
-    // FeignService 是真正回退 createBy 的地方：控制器只负责把请求头解码成入参字段。
 
     // 真实 FeignService 处理：未传 createBy 时回退为 feign:<凭据前段>，并拼出 StorageService 的普通入参。
     const uploadCalls = []
@@ -225,8 +241,7 @@ test('storage feign controller reads the collected raw body and decodes upload h
             }
         }
     })
-    const realController = Object.create(feign.FeignController.prototype)
-    realController.feignService = realFeignService
+    const realController = new feign.FeignController(realFeignService, serviceConfig)
     await realController.httpBaseStorageUploadObject('Bearer service-token-1234567890', withoutCreateBy)
     assert.equal(uploadCalls[0].createBy, 'feign:service-token')
     assert.deepEqual(uploadCalls[0].content, Buffer.from('号码文件'))
