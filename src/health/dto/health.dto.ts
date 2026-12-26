@@ -5,7 +5,7 @@ export class ServiceLivenessResponseDto {
     @ApiProperty({ description: '服务状态', enum: ['UP'], example: 'UP' })
     status: 'UP'
 
-    @ApiProperty({ description: '检查时间', example: '2026-08-23T04:00:00.000Z' })
+    @ApiProperty({ description: '检查时间（yyyy-MM-dd HH:mm:ss）', example: '2026-08-23 12:00:00' })
     timestamp: string
 }
 
@@ -29,7 +29,7 @@ export class ServiceReadinessResponseDto {
     @ApiProperty({ description: '服务就绪状态', enum: ['UP', 'DOWN'], example: 'UP' })
     status: 'UP' | 'DOWN'
 
-    @ApiProperty({ description: '检查时间', example: '2026-08-23T04:00:00.000Z' })
+    @ApiProperty({ description: '检查时间（yyyy-MM-dd HH:mm:ss）', example: '2026-08-23 12:00:00' })
     timestamp: string
 
     @ApiProperty({ description: 'Garage 存储状态', type: ServiceDependencyResponseDto })

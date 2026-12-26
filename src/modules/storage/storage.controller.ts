@@ -1,5 +1,7 @@
-import { Body, Post } from '@nestjs/common'
+import { Body, Post, Res } from '@nestjs/common'
+import type { Response } from 'express'
 import { ApiServiceDecorator, ApifoxController } from '@wlisfes/chat-web-base-schema/decorator'
+import { CurrentPrincipal, type AuthPrincipal } from '@wlisfes/chat-web-base-schema/auth'
 import { StorageService } from '@/modules/storage/storage.service'
 import * as StorageDto from '@/modules/storage/dto/storage.dto'
 
@@ -28,10 +30,19 @@ export class StorageController {
     @ApiServiceDecorator(Post('object/download'), {
         operation: { summary: '下载对象内容' },
         request: { source: 'body', type: StorageDto.StorageObjectKeyRequestDto },
-        response: { type: StorageDto.StorageObjectContentResponseDto, description: '对象内容与元数据' }
+        response: { envelope: false, contentType: 'application/octet-stream', description: '对象原始字节' }
     })
-    public async httpBaseStorageObjectDownload(@Body() input: StorageDto.StorageObjectKeyRequestDto) {
-        return this.storageService.downloadObject(input)
+    public async httpBaseStorageObjectDownload(
+        @Body() input: StorageDto.StorageObjectKeyRequestDto,
+        @Res() response: Response
+    ): Promise<void> {
+        const content = await this.storageService.downloadObject(input)
+        // 直接输出原始字节，不经过统一 JSON 响应包装。
+        response.set({
+            'Content-Type': content.contentType,
+            'Content-Length': String(content.buffer.byteLength)
+        })
+        response.send(content.buffer)
     }
 
     @ApiServiceDecorator(Post('object/delete'), {
@@ -66,7 +77,10 @@ export class StorageController {
         request: { source: 'body', type: StorageDto.StoragePresignRequestDto },
         response: { type: StorageDto.StoragePresignResponseDto, description: '上传预签名地址' }
     })
-    public async httpBaseStoragePresignUpload(@Body() input: StorageDto.StoragePresignRequestDto) {
-        return this.storageService.presignUpload(input)
+    public async httpBaseStoragePresignUpload(
+        @CurrentPrincipal() principal: AuthPrincipal,
+        @Body() input: StorageDto.StoragePresignRequestDto
+    ) {
+        return this.storageService.presignUpload(input, principal?.uid)
     }
 }

@@ -13,6 +13,10 @@ export const STORAGE_DEFAULT_EXPIRES_IN = 900
 export const STORAGE_MAX_EXPIRES_IN = 86400
 /** 对象键最大长度，与 Skyline Garage 管理接口保持一致。 */
 export const STORAGE_MAX_OBJECT_KEY_LENGTH = 1024
+/** 目录前缀最大长度。 */
+export const STORAGE_MAX_FOLDER_LENGTH = 1024
+/** 对象键目录前缀默认值：不传时对象直接放在桶根目录。 */
+export const STORAGE_DEFAULT_FOLDER = ''
 
 /** 内部 S3 操作客户端注入标记。同机请求走 Docker 网络端点。 */
 export const STORAGE_S3 = Symbol('STORAGE_S3')
