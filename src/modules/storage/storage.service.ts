@@ -126,6 +126,7 @@ export class StorageService {
             fileKey: record.fileKey,
             fileSize: content.byteLength,
             fileUrl: download.url,
+            checkUrl: download.checkUrl,
             bucket: record.bucket,
             source: record.source ?? undefined
         }

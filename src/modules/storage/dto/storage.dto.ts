@@ -237,6 +237,13 @@ export class StorageUploadObjectResponseDto {
     })
     fileUrl: string
 
+    @ApiProperty({
+        description: '在线预览地址（checkUrl）：由 fileUrl 拼成 kkFileView 预览入口，与 fileUrl 同时过期，不能落库',
+        example:
+            'https://chat-web-kkfileview.lisfes.cn/onlinePreview?url=aHR0cHMlM0ElMkYlMkZjaGF0LXdlYi1nYXJhZ2UubGlzZmVzLmNuJTJGd2ViJTJGc21zJTJGc2hlZXQlMkZhLmJpbiUzRlgtQW16LUV4cGlyZXMlM0Q5MDA%3D'
+    })
+    checkUrl: string
+
     @ApiProperty({ description: '存储桶', example: 'web' })
     bucket: string
 
@@ -251,6 +258,14 @@ export class StoragePresignResponseDto {
         example: 'https://chat-web-garage.lisfes.cn/web/sms/sheet/a.bin?X-Amz-Expires=900'
     })
     url: string
+
+    @ApiProperty({
+        description: '在线预览地址（checkUrl），仅下载预签名返回：由 url 拼成 kkFileView 预览入口，与 url 同时过期',
+        required: false,
+        example:
+            'https://chat-web-kkfileview.lisfes.cn/onlinePreview?url=aHR0cHMlM0ElMkYlMkZjaGF0LXdlYi1nYXJhZ2UubGlzZmVzLmNuJTJGd2ViJTJGc21zJTJGc2hlZXQlMkZhLmJpbiUzRlgtQW16LUV4cGlyZXMlM0Q5MDA%3D'
+    })
+    checkUrl?: string
 
     @ApiProperty({ description: '预签名使用的 HTTP 方法', enum: ['GET', 'PUT'], example: 'GET' })
     method: 'GET' | 'PUT'

@@ -1,5 +1,11 @@
 # Storage 部署变更记录
 
+## 2026-12-26（更新）：下载预签名与上传响应新增 checkUrl 在线预览地址
+
+- 变更内容：`storage.utils.service.ts` 新增 `buildStorageCheckUrl(url)`，按 kkFileView 约定把下载地址拼成预览入口（`encodeURIComponent → Base64 → encodeURIComponent`，预览入口常量为 `https://chat-web-kkfileview.lisfes.cn/onlinePreview`）。`presign('GET', ...)` 响应新增 `checkUrl`（上传 `PUT` 预签名不返回）；`StorageService.uploadObject` 把该字段透传到 `StorageUploadObjectResponseDto.checkUrl`。共享包 `feign-storage.dto.ts` 同步新增字段，依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.66。
+- 机器侧操作：升级共享包版本后重新部署 storage 服务。
+- 验证命令：`yarn build`、`yarn test`（24 项）；部署后调用上传/下载预签名接口，响应应同时带 `fileUrl` 与 `checkUrl`。
+
 ## 2026-12-26（更新）：file_key 缩短到 varchar(512)，修复唯一索引超长
 
 - 变更内容：共享包 `tb_storage_file.file_key` 由 `varchar(1024)` 改为 `varchar(512)`（InnoDB utf8mb4 唯一索引上限 3072 字节，1024×4=4096 超限导致建表报 `Specified key was too long`）。`STORAGE_MAX_OBJECT_KEY_LENGTH` 同步降为 512、`STORAGE_MAX_FOLDER_LENGTH` 降为 475（对象键为 `folder/随机 UUID`，需预留 UUID 与斜杠）；对象键/前缀/目录前缀 DTO 与错误提示同步更新。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.65。

@@ -58,6 +58,18 @@ export interface StoragePresignInput extends StorageObjectKeyInput {
     responseContentDisposition?: string
 }
 
+/**
+ * 把临时下载地址拼成 kkFileView 在线预览地址（checkUrl）。
+ *
+ * kkFileView 的 url 参数约定：先把目标地址整体 encodeURIComponent，再 Base64，再 encodeURIComponent 拼进查询串。
+ * 三步都不能省，否则签名地址里的 `&`、`=` 会被当成预览服务自己的查询参数截断。
+ */
+export function buildStorageCheckUrl(downloadUrl: string): string {
+    const encoded = encodeURIComponent(downloadUrl)
+    const base64 = Buffer.from(encoded, 'utf8').toString('base64')
+    return `${StorageConst.STORAGE_KKFILEVIEW_PREVIEW_URL}?url=${encodeURIComponent(base64)}`
+}
+
 /** 校验对象键，拒绝空键、斜杠开头、反斜杠、路径穿越和控制字符。 */
 export function normalizeObjectKey(value: string): string {
     const key = value?.trim() ?? ''
@@ -263,10 +275,24 @@ export class StorageUtilsService {
     }
 
     /** 用公网客户端生成预签名。上传时把 content-type 纳入签名。 */
+    /**
+     * 用公网客户端生成预签名。上传时把 content-type 纳入签名。
+     *
+     * GET（下载）签名地址额外返回 checkUrl：把 url 交给 kkFileView 的在线预览入口，
+     * 调用方拿 fileUrl 直接下载、拿 checkUrl 直接预览，不必各自再拼编码。
+     */
     public async presign(
         method: 'GET' | 'PUT',
         input: StoragePresignInput
-    ): Promise<{ url: string; method: 'GET' | 'PUT'; headers: Record<string, string>; expiresAt: string; bucket: string; key: string }> {
+    ): Promise<{
+        url: string
+        checkUrl?: string
+        method: 'GET' | 'PUT'
+        headers: Record<string, string>
+        expiresAt: string
+        bucket: string
+        key: string
+    }> {
         const objectKey = normalizeObjectKey(input.key)
         const expiresIn = Math.min(
             input.expiresIn == null ? StorageConst.STORAGE_DEFAULT_EXPIRES_IN : input.expiresIn,
@@ -288,6 +314,7 @@ export class StorageUtilsService {
         })
         return {
             url,
+            checkUrl: method === 'GET' ? buildStorageCheckUrl(url) : undefined,
             method,
             headers: contentType ? { 'content-type': contentType } : {},
             expiresAt: formatStorageTime(new Date(Date.now() + expiresIn * 1000)),

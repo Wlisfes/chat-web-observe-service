@@ -11,6 +11,8 @@ export const STORAGE_GARAGE_DEFAULT_BUCKET = 'web'
 export const STORAGE_DEFAULT_EXPIRES_IN = 900
 /** 预签名允许的最长有效秒数。 */
 export const STORAGE_MAX_EXPIRES_IN = 86400
+/** 文件在线预览服务（kkFileView）的公网入口，checkUrl 由它按 url 参数打开下载地址预览。 */
+export const STORAGE_KKFILEVIEW_PREVIEW_URL = 'https://chat-web-kkfileview.lisfes.cn/onlinePreview'
 /** 对象键最大长度，与 tb_storage_file.file_key 的 varchar(512) 唯一索引保持一致（utf8mb4 下 512*4=2048 字节，未超 3072 上限）。 */
 export const STORAGE_MAX_OBJECT_KEY_LENGTH = 512
 /** 目录前缀最大长度：对象键为 folder/随机 UUID，需为 UUID 与斜杠预留长度。 */
