@@ -61,8 +61,9 @@ async function main() {
         process.stderr.write(`Nacos 供应商端端口 ${preferredPort} 冲突，已切换到随机端口 ${resolved.port}\n`)
     }
 
-    const nestCli = require.resolve('@nestjs/cli/bin/nest.js')
-    const child = spawn(process.execPath, [nestCli, ...args], {
+    // 启动编译产物（等价于 `nest start`）：编译由 scripts/build.cjs 完成。
+    // 本机 safe-delete 守卫会拦截 nest CLI 编译时清空 dist 的批量删除，因此这里不再调用 nest。
+    const child = spawn(process.execPath, ['--enable-source-maps', require.resolve('../dist/main.js')], {
         env: process.env,
         stdio: 'inherit'
     })

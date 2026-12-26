@@ -42,6 +42,57 @@ export class StorageObjectContentResponseDto extends StorageObjectResponseDto {
     contentBase64: string
 }
 
+/** 查询对象元数据响应：对象元数据 + storage 文件表记录的文件字段（fileId、fileName、fileKey、fileSize、bucket、source）。 */
+export class StorageObjectInfoResponseDto extends StorageObjectResponseDto {
+    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileId: string
+
+    @ApiProperty({ description: '文件名：文件表记录的文件名，未记录时为空', required: false, example: 'numbers.xlsx' })
+    fileName?: string
+
+    @ApiProperty({ description: '对象键：目录前缀加随机 UUID', example: 'sms/sheet/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileKey: string
+
+    @ApiProperty({ description: '文件字节数：文件表记录的大小，未记录时为空', required: false, example: 20480 })
+    fileSize?: number
+
+    @ApiProperty({ description: '存储桶', example: 'web' })
+    bucket: string
+
+    @ApiProperty({ description: '来源服务：记录文件由哪个服务的接口存入；未记录时为空', required: false, example: 'chat-web-sms-service' })
+    source?: string
+}
+
+/** 按文件 ID 查询文件信息请求。 */
+export class StorageFileIdRequestDto {
+    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    @IsString({ message: '文件 ID 必须是字符串' })
+    @IsNotEmpty({ message: '文件 ID 不能为空' })
+    @MaxLength(36, { message: '文件 ID 不能超过36个字符' })
+    fileId: string
+}
+
+/** 文件信息响应：上传、获取文件信息、获取下载地址三个接口共用的文件字段。 */
+export class StorageFileInfoResponseDto {
+    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileId: string
+
+    @ApiProperty({ description: '文件名：文件表记录的文件名，未记录时为空', required: false, example: 'numbers.xlsx' })
+    fileName?: string
+
+    @ApiProperty({ description: '对象键：目录前缀加随机 UUID', example: 'sms/sheet/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileKey: string
+
+    @ApiProperty({ description: '文件字节数：文件表记录的大小，未记录时为空', required: false, example: 20480 })
+    fileSize?: number
+
+    @ApiProperty({ description: '存储桶', example: 'web' })
+    bucket: string
+
+    @ApiProperty({ description: '来源服务：记录文件由哪个服务的接口存入；未记录时为空', required: false, example: 'chat-web-sms-service' })
+    source?: string
+}
+
 /** 检查对象是否存在响应。 */
 export class StorageObjectExistResponseDto {
     @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
@@ -217,20 +268,8 @@ export class StorageUploadObjectRequestDto {
     createBy?: string
 }
 
-/** 服务间上传对象响应：storage 文件表记录字段 + 即时可用的临时下载地址。 */
-export class StorageUploadObjectResponseDto {
-    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
-    fileId: string
-
-    @ApiProperty({ description: '文件名：调用方传入的原始文件名；未传时为空', required: false, example: 'numbers.xlsx' })
-    fileName?: string
-
-    @ApiProperty({ description: '对象键：目录前缀加随机 UUID', example: 'sms/sheet/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
-    fileKey: string
-
-    @ApiProperty({ description: '文件字节数', example: 20480 })
-    fileSize: number
-
+/** 服务间上传对象响应：文件信息（fileId、fileName、fileKey、fileSize、bucket、source）+ 即时可用的临时下载地址。 */
+export class StorageUploadObjectResponseDto extends StorageFileInfoResponseDto {
     @ApiProperty({
         description: '临时下载预签名地址，默认 900 秒过期，只用于即时返回前端，不能落库',
         example: 'https://chat-web-garage.lisfes.cn/web/sms/sheet/a.bin?X-Amz-Expires=900'
@@ -244,11 +283,11 @@ export class StorageUploadObjectResponseDto {
     })
     checkUrl: string
 
-    @ApiProperty({ description: '存储桶', example: 'web' })
-    bucket: string
-
-    @ApiProperty({ description: '来源服务：记录文件由哪个服务的接口存入；未传时为空', required: false, example: 'chat-web-sms-service' })
-    source?: string
+    @ApiProperty({
+        description: '临时下载地址过期时间，与 fileUrl、checkUrl 同时过期，格式 yyyy-MM-dd HH:mm:ss，不能落库',
+        example: '2026-12-25 18:15:00'
+    })
+    expire: string
 }
 
 /** 生成预签名地址响应。 */
@@ -274,11 +313,29 @@ export class StoragePresignResponseDto {
     headers: Record<string, string>
 
     @ApiProperty({ description: '过期时间（yyyy-MM-dd HH:mm:ss）', example: '2026-12-25 18:15:00' })
-    expiresAt: string
+    expire: string
 
     @ApiProperty({ description: '存储桶', example: 'web' })
     bucket: string
 
     @ApiProperty({ description: '对象键', example: 'sms/sheet/10241014/20261225/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
     key: string
+}
+
+/** 下载预签名地址响应：预签名地址 + 文件信息（fileId、fileName、fileKey、fileSize、bucket、source）；表里没有记录时文件字段为空。 */
+export class StoragePresignDownloadResponseDto extends StoragePresignResponseDto {
+    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileId: string
+
+    @ApiProperty({ description: '文件名：文件表记录的文件名，未记录时为空', required: false, example: 'numbers.xlsx' })
+    fileName?: string
+
+    @ApiProperty({ description: '对象键：目录前缀加随机 UUID', example: 'sms/sheet/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileKey: string
+
+    @ApiProperty({ description: '文件字节数：文件表记录的大小，未记录时为空', required: false, example: 20480 })
+    fileSize?: number
+
+    @ApiProperty({ description: '来源服务：记录文件由哪个服务的接口存入；未记录时为空', required: false, example: 'chat-web-sms-service' })
+    source?: string
 }

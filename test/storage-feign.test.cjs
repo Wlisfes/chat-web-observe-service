@@ -17,10 +17,11 @@ test('storage feign controller extends the shared storage client manager', () =>
 test('storage feign service exposes all shared storage implementation methods', () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const methods = Object.getOwnPropertyNames(schema.FeignClientStorageManager.prototype).filter(name => name.startsWith('httpBase'))
-    assert.equal(methods.length, 8)
+    assert.equal(methods.length, 9)
     // 上传接口本身只声明路由与 dispatch；对象键生成、上传 Garage 与落库由 storage 服务实现。
     assert.equal(typeof schema.FeignClientStorageManager.prototype.uploadStorageBuffer, 'undefined')
     assert.ok(methods.includes('httpBaseStorageUploadObject'))
+    assert.ok(methods.includes('httpBaseStorageFileResolver'))
     const serviceMethods = Object.getOwnPropertyNames(feignService.FeignService.prototype).filter(name => name.startsWith('httpBase'))
     assert.deepEqual(serviceMethods.sort(), methods.sort())
 })
@@ -108,6 +109,7 @@ test('httpBaseStorageUploadObject uploads raw bytes and returns the storage file
         fileKey: 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b',
         fileSize: 5,
         fileUrl: 'https://garage.example/web/sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b?X-Amz-Expires=900',
+        expire: '2026-12-26 10:15:00',
         bucket: 'web',
         source: 'chat-web-sms-service'
     }
