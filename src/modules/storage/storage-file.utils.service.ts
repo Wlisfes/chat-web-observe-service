@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository, Repository } from '@wlisfes/chat-web-base-schema/database'
-import type { EntityManager } from '@wlisfes/chat-web-base-schema/database'
-import * as Schema from '@wlisfes/chat-web-base-schema/chat-web-storage-mysql'
+import { type EntityManager } from '@wlisfes/chat-web-base-schema/database'
 import { stripFileExtension } from '@/modules/storage/storage.utils.service'
+import * as Schema from '@wlisfes/chat-web-base-schema/chat-web-storage-mysql'
 
 /** 写入存储文件记录的入参：对象键、桶和上传元数据。 */
 export interface StorageFileRecordInput {
