@@ -127,12 +127,14 @@ test('buildStorageCheckUrl encodes the download url for kkFileView', () => {
     const checkUrl = utils.buildStorageCheckUrl(downloadUrl)
     const parsed = new URL(checkUrl)
     assert.equal(parsed.origin + parsed.pathname, 'https://chat-web-kkfileview.lisfes.cn/onlinePreview')
-    // kkFileView 的 url 参数是「encodeURIComponent → Base64 → encodeURIComponent」三步出来的：
-    // 取 query 原始值再解一层 URI 编码应得到 Base64 文本，解码 Base64 得到的才是目标地址的编码串。
+    // kkFileView 的 url 参数是「原始地址 Base64 → encodeURIComponent」两步出来的：
+    // 取 query 原始值再解一层 URI 编码应得到 Base64 文本，解码 Base64 得到的应是原始目标地址。
+    // 注意不能对目标地址先做 encodeURIComponent：其 %2F 会被 kkFileView 4.4 的 TrustHostFilter
+    // 当成路径分隔符导致域名解析为空并 500（实测 4.4.0）。
     const rawQuery = checkUrl.split('?url=')[1]
     const base64 = decodeURIComponent(rawQuery)
-    assert.equal(base64, Buffer.from(encodeURIComponent(downloadUrl), 'utf8').toString('base64'))
-    assert.equal(Buffer.from(base64, 'base64').toString('utf8'), encodeURIComponent(downloadUrl))
+    assert.equal(base64, Buffer.from(downloadUrl, 'utf8').toString('base64'))
+    assert.equal(Buffer.from(base64, 'base64').toString('utf8'), downloadUrl)
     // 原地址里的 & 必须被编码进 url 参数，不能被预览服务当成自己的查询参数。
     assert.equal(rawQuery.includes('&'), false)
 })
@@ -145,8 +147,7 @@ test('buildStorageCheckUrl keeps the target url extension visible to kkFileView'
     const downloadUrl = 'https://chat-web-garage.lisfes.cn/web/sms/sheet/189b6195-f2f2-4347-9c83-1c106407ac96.xlsx?X-Amz-Expires=900'
     const checkUrl = utils.buildStorageCheckUrl(downloadUrl)
     const rawQuery = checkUrl.split('?url=')[1]
-    const target = Buffer.from(decodeURIComponent(rawQuery), 'base64').toString('utf8')
-    const decodedTarget = decodeURIComponent(target)
+    const decodedTarget = Buffer.from(decodeURIComponent(rawQuery), 'base64').toString('utf8')
     assert.equal(decodedTarget, downloadUrl)
     // 末段必须含 `.`，否则 kkFileView 会 500。
     const path = decodedTarget.split('?')[0]

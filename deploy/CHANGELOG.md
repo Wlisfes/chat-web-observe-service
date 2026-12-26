@@ -71,3 +71,9 @@
 - 机器侧操作：首次部署前需在 Nacos 创建 `chat-web-storage-service.yaml`（含 `gateway` 与 `garage` 节点，`bootstrap-nacos-config.cjs` 会从 SMS/Skyline 配置复制生成）；Gateway 路由需补充 `/feign/storage`；部署目录迁到 `/opt/chat-web-storage-service`；旧 `chat-web-observe-service` 容器、部署目录与 observe 只读数据库账号可下线清理。
 - 验证命令：`yarn test`；`docker exec chat-web-storage-service node -e "require('http').get('http://127.0.0.1:5100/health', r => process.exit(r.statusCode === 200 ? 0 : 1))"`；SMS 上传号码文件走 `/feign/storage/object/put` 后 Garage 出现对应对象。
 - 回滚方法：回滚到旧 `chat-web-observe-service` 镜像与部署目录；SMS 回退到使用 `@aws-sdk/client-s3` 直连 Garage 的版本。
+
+## 2026-12-26（更新）：checkUrl 的 url 参数改为「原始地址 Base64 → encodeURIComponent」
+
+- 变更内容：`buildStorageCheckUrl` 去掉对目标地址的 encodeURIComponent 预处理，改为原始地址直接 Base64 后再 encodeURIComponent 拼进 `?url=`。原三步编码在 kkFileView 4.4.0 下会被 TrustHostFilter 把编码串里的 `%2F` 当成路径分隔符、域名解析为空并抛 NullPointerException 返回 500（实测）；直接 Base64 原始地址可正常进入 `officeweb.ftl` 的 LuckySheet 预览。`test/storage.test.cjs` 同步更新断言。
+- 机器侧操作：升级 kkFileView 到 4.4.0（`chat-web-kkfileview`，`forcemeter/kkfileview:v4.4.0`），并重新部署 storage 服务使 checkUrl 生效。
+- 验证命令：`yarn test`（32 项）；部署后调用 `/storage/presign/download`，用返回 `checkUrl` 打开应返回 title 为「<文件名>预览」的 LuckySheet 页面（含 `luckysheet.umd.js`）。
