@@ -91,10 +91,8 @@ test('presign and object metadata return yyyy-MM-dd HH:mm:ss times', async () =>
     const presigned = await service.presign('GET', { key: 'sms/sheet/a.xlsx', expiresIn: 900 })
     assert.match(presigned.expire, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
     assert.equal(presigned.expire.includes('T'), false)
-    // 下载预签名配套返回 checkUrl；上传预签名没有可预览的下载地址，不返回。
+    // 下载预签名配套返回 checkUrl。
     assert.equal(presigned.checkUrl, utils.buildStorageCheckUrl(presigned.url))
-    const uploadPresign = await service.presign('PUT', { key: 'sms/sheet/a.xlsx', contentType: 'image/png' })
-    assert.equal(uploadPresign.checkUrl, undefined)
     signed.destroy()
 })
 

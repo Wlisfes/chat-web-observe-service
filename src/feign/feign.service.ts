@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import * as FeignSchema from '@wlisfes/chat-web-base-schema/feign'
 import { StorageService } from '@/modules/storage/storage.service'
+import * as FeignSchema from '@wlisfes/chat-web-base-schema/feign'
 import * as StorageDto from '@/modules/storage/dto/storage.dto'
 
 /** Storage 服务对内 Feign 接口实现；凭据由共享客户端在分发前校验。 */
@@ -8,20 +8,12 @@ import * as StorageDto from '@/modules/storage/dto/storage.dto'
 export class FeignService implements FeignSchema.FeignClientStorageImplementation {
     constructor(private readonly storageService: StorageService) {}
 
-    /** 查询对象元数据，并带上 storage 文件表记录的文件字段（fileId、fileName 等）。 */
+    /** 按文件 ID 查询存储文件信息；文件 ID 即对象键末尾的随机 UUID。 */
     public async httpBaseStorageObjectResolver(
         _authorization: string,
-        input: FeignSchema.StorageObjectKeyInput
-    ): Promise<FeignSchema.StorageObjectInfo> {
-        return this.storageService.resolveObject(input as StorageDto.StorageObjectKeyRequestDto)
-    }
-
-    /** 按文件 ID 查询存储文件信息；文件 ID 即对象键末尾的随机 UUID。 */
-    public async httpBaseStorageFileResolver(
-        _authorization: string,
         input: FeignSchema.StorageFileIdInput
-    ): Promise<FeignSchema.StorageFileInfoResult | undefined> {
-        return this.storageService.resolveFile(input as StorageDto.StorageFileIdRequestDto)
+    ): Promise<FeignSchema.StorageObjectResolve | undefined> {
+        return this.storageService.resolveObject(input as StorageDto.StorageFileIdRequestDto)
     }
 
     /** 检查对象是否存在。 */
@@ -52,26 +44,6 @@ export class FeignService implements FeignSchema.FeignClientStorageImplementatio
         input: FeignSchema.StorageListObjectInput
     ): Promise<FeignSchema.StorageListObjectResult> {
         return this.storageService.columnObject(input as StorageDto.StorageListObjectRequestDto)
-    }
-
-    /** 生成对象下载的预签名地址，并返回 storage 文件表记录（fileId、fileName 等）。 */
-    public async httpBaseStoragePresignDownload(
-        _authorization: string,
-        input: FeignSchema.StoragePresignInput
-    ): Promise<FeignSchema.StoragePresignDownloadResult> {
-        return this.storageService.presignDownload(input as StorageDto.StoragePresignRequestDto)
-    }
-
-    /** 生成对象上传的预签名地址。服务间调用没有网关身份，记录创建人取鉴权凭据的服务标识摘要。 */
-    public async httpBaseStoragePresignUpload(
-        authorization: string,
-        input: FeignSchema.StoragePresignInput
-    ): Promise<FeignSchema.StoragePresignResult> {
-        const token = authorization?.trim().replace(/^Bearer\s+/i, '')
-        return this.storageService.presignUpload(
-            input as StorageDto.StoragePresignRequestDto,
-            token ? `feign:${token.slice(0, 13)}` : undefined
-        )
     }
 
     /**

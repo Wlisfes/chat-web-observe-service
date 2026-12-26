@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { DataBaseService } from '@wlisfes/chat-web-base-schema/database'
-import type * as Schema from '@wlisfes/chat-web-base-schema/chat-web-storage-mysql'
 import { StorageUtilsService, stripFileExtension } from '@/modules/storage/storage.utils.service'
 import { StorageFileUtilsService } from '@/modules/storage/storage-file.utils.service'
 import * as StorageConst from '@/modules/storage/storage.constants'
+import type * as Schema from '@wlisfes/chat-web-base-schema/chat-web-storage-mysql'
 import type * as StorageDto from '@/modules/storage/dto/storage.dto'
 
 /** 下载对象返回的原始字节与内容类型。 */
@@ -25,17 +25,20 @@ export class StorageService {
     ) {}
 
     /**
-     * 查询对象元数据，并带上 storage 文件表记录的文件字段。
+     * 按文件 ID 查询存储文件信息。
      *
-     * 对象键本身定位桶里的对象，文件字段由 storage 文件表按对象键查出（fileId、fileName、fileSize、bucket、source），
-     * 表里没有记录时只保留对象键末尾推断的 fileId 与对象键本身，其余文件字段为空。
+     * 文件 ID 即对象键末尾的随机 UUID；只查 storage 文件表，不访问对象存储。
+     * 返回统一的文件字段，另附本次查询时重新签发的一次性下载地址；查不到记录时返回 undefined。
      */
-    public async resolveObject(input: StorageDto.StorageObjectKeyRequestDto): Promise<StorageDto.StorageObjectInfoResponseDto> {
-        const object = await this.storageUtilsService.headObject(input.key)
-        const record = await this.storageFileUtilsService.findByFileKey(input.key)
+    public async resolveObject(input: StorageDto.StorageFileIdRequestDto): Promise<StorageDto.StorageObjectResolveResponseDto | undefined> {
+        const record = await this.storageFileUtilsService.findByFileId(input.fileId)
+        if (!record) return undefined
+        const download = await this.storageUtilsService.presign('GET', { key: record.fileKey })
         return {
-            ...object,
-            ...this.buildFileInfo(record, input.key)
+            ...this.buildFileInfo(record),
+            fileUrl: download.url,
+            checkUrl: download.checkUrl ?? '',
+            expire: download.expire
         }
     }
 
@@ -61,18 +64,7 @@ export class StorageService {
     }
 
     /**
-     * 按文件 ID 查询存储文件信息。
-     *
-     * 文件 ID 即对象键末尾的随机 UUID；查不到记录时返回 undefined，由调用方决定是否报错。
-     */
-    public async resolveFile(input: StorageDto.StorageFileIdRequestDto): Promise<StorageDto.StorageFileInfoResponseDto | undefined> {
-        const record = await this.storageFileUtilsService.findByFileId(input.fileId)
-        if (!record) return undefined
-        return this.buildFileInfo(record)
-    }
-
-    /**
-     * 把 storage 文件记录整理成统一返回结构：上传、获取文件信息、获取下载地址三个接口共用。
+     * 把 storage 文件记录整理成统一返回结构：上传对象、获取文件信息两个接口共用这一份文件字段。
      *
      * 空值统一归一成 undefined；表里没有记录时（如历史对象或对象键不存在），fileId 取对象键末尾一段，其余文件字段为空。
      */
@@ -86,37 +78,6 @@ export class StorageService {
             bucket: record?.bucket ?? '',
             source: record?.source ?? undefined
         }
-    }
-
-    /**
-     * 生成下载预签名地址，并按对象键查 storage 文件表，把 fileId、fileName 等文件记录字段一并返回。
-     *
-     * 文件字段与「上传对象」「按文件 ID 查询文件信息」使用同一份结构；表里没有记录时 fileId 取对象键末尾一段，其余文件字段为空。
-     */
-    public async presignDownload(input: StorageDto.StoragePresignRequestDto): Promise<StorageDto.StoragePresignDownloadResponseDto> {
-        const presigned = await this.storageUtilsService.presign('GET', input)
-        const record = await this.storageFileUtilsService.findByFileKey(presigned.key)
-        return {
-            ...presigned,
-            ...this.buildFileInfo(record, presigned.key)
-        }
-    }
-
-    /** 生成上传预签名地址，并把本次上传的对象信息写入 storage 文件表。createBy 为操作人账号，由上层传入。 */
-    public async presignUpload(
-        input: StorageDto.StoragePresignRequestDto,
-        createBy?: string
-    ): Promise<StorageDto.StoragePresignResponseDto> {
-        const presigned = await this.storageUtilsService.presign('PUT', input)
-        await this.storageFileUtilsService.createRecord({
-            fileKey: presigned.key,
-            fileName: input.fileName,
-            fileSize: input.fileSize,
-            bucket: presigned.bucket,
-            source: input.source,
-            createBy
-        })
-        return presigned
     }
 
     /**
@@ -172,7 +133,7 @@ export class StorageService {
             }
         }
         const download = await this.storageUtilsService.presign('GET', { key: fileKey })
-        // 文件字段与「获取文件信息」「获取下载地址」使用同一份结构，避免三个接口字段漂移。
+        // 文件字段与「获取文件信息」使用同一份结构，避免接口字段漂移。
         const info = this.buildFileInfo(record, fileKey)
         return {
             ...info,

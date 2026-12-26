@@ -1,6 +1,6 @@
 # chat-web-storage-service
 
-统一对象存储服务，对接 Garage S3（Docker 网络 `chat-web-garage:3900`，桶 `web`），通过 Feign 向其他内部服务提供对象存取能力。
+统一对象存储服务，对接 Garage S3（Docker 网络 `chat-web-garage:3900`，桶 `web`），**只通过 Feign（`/feign/storage/*`）向其他内部服务提供对象存取能力，不对外提供业务 HTTP 接口**（对外只保留健康检查与 Swagger 文档）。
 
 原 `chat-web-observe-service`（模拟发送）已不再使用，仓库改为存储服务；原 observe 的 TCP 5101、RabbitMQ 延迟队列、Redis 台账与 SRM 只读数据库均已移除。
 
@@ -12,18 +12,16 @@ Storage 服务只做对象存取，不做业务解析（号码 xlsx 的解析与
 | ------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `httpBaseStorageObjectResolver`      | `POST /object/resolve`            | 查询对象元数据（HEAD）                                                                                                                                                         |
 | `httpBaseStorageObjectExistResolver` | `POST /object/exist/resolve`      | 检查对象是否存在                                                                                                                                                               |
-| `httpBaseStorageObjectDownload`      | `POST /object/download`           | 下载对象内容并返回 Base64                                                                                                                                                      |
+| `httpBaseStorageObjectDownload`      | `POST /object/download`           | 下载对象内容，二进制原始字节响应                                                                                                                                               |
 | `httpBaseStorageObjectDelete`        | `POST /object/delete`             | 删除对象（不存在也视为成功）                                                                                                                                                   |
 | `httpBaseStorageColumnObject`        | `POST /object/column`             | 按前缀列出对象与子目录（分页）                                                                                                                                                 |
-| `httpBaseStoragePresignDownload`     | `POST /presign/download`          | 生成下载预签名地址                                                                                                                                                             |
-| `httpBaseStoragePresignUpload`       | `POST /presign/upload`            | 生成上传预签名地址                                                                                                                                                             |
 | `httpBaseStorageUploadObject`        | `POST /object/upload`             | 服务间上传对象：入参 `(authorization, { folder, buffer, contentType, source, createBy })`，文件字节走原始请求体，Storage 生成对象键、上传 Garage、写入文件表并返回临时下载地址 |
 
 对象键由 Storage 按 `folder/随机 UUID` 生成，按调用方前缀隔离（例如 SMS 号码文件为 `sms/sheet/{uuid}`）；文件名由 Storage 按内容类型生成（`随机 UUID.扩展名`），下载签名由 Storage 签发。共享包契约在 `@wlisfes/chat-web-base-schema/feign` 的 `chat-web-storage-service-feign`；服务间上传统一调用 `httpBaseStorageUploadObject`（二进制请求体），Base64 中转上传已废弃移除。
 
 ## 配置
 
-每次上传（服务间 `httpBaseStorageUploadObject` / 预签名上传）都会把文件的 `fileId`、`fileName`、`fileKey`、`fileSize`、`bucket`、`source`、`createBy`、`createTime` 写入 MySQL `tb_storage_file` 表（实体与建表 SQL 来自 `@wlisfes/chat-web-base-schema/chat-web-storage-mysql`）。`createBy` 取网关身份 uid；服务间 Feign 调用取鉴权凭据前段 `feign:...`。部署前由 `src/cli/apply-schema-bootstrap.ts` 执行增量 SQL，记录在 `tb_storage_schema_migration`。
+每次上传（服务间 `httpBaseStorageUploadObject`）都会把文件的 `fileId`、`fileName`、`fileKey`、`fileSize`、`bucket`、`source`、`createBy`、`createTime` 写入 MySQL `tb_storage_file` 表（实体与建表 SQL 来自 `@wlisfes/chat-web-base-schema/chat-web-storage-mysql`）。`createBy` 取网关身份 uid；服务间 Feign 调用取鉴权凭据前段 `feign:...`。部署前由 `src/cli/apply-schema-bootstrap.ts` 执行增量 SQL，记录在 `tb_storage_schema_migration`。
 
 Nacos `chat-web-storage-service.yaml` 需要 `gateway`、`garage` 与 `database.chat-web-storage` 节点：
 

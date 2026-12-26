@@ -17,13 +17,28 @@ test('storage feign controller extends the shared storage client manager', () =>
 test('storage feign service exposes all shared storage implementation methods', () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const methods = Object.getOwnPropertyNames(schema.FeignClientStorageManager.prototype).filter(name => name.startsWith('httpBase'))
-    assert.equal(methods.length, 9)
+    assert.equal(methods.length, 6)
     // 上传接口本身只声明路由与 dispatch；对象键生成、上传 Garage 与落库由 storage 服务实现。
     assert.equal(typeof schema.FeignClientStorageManager.prototype.uploadStorageBuffer, 'undefined')
     assert.ok(methods.includes('httpBaseStorageUploadObject'))
-    assert.ok(methods.includes('httpBaseStorageFileResolver'))
+    // 按文件 ID 查询文件信息统一走 httpBaseStorageObjectResolver；已废弃的 file/resolve、presign/download、presign/upload 不再存在。
+    assert.ok(methods.includes('httpBaseStorageObjectResolver'))
+    assert.ok(!methods.includes('httpBaseStorageFileResolver'))
+    assert.ok(!methods.includes('httpBaseStoragePresignDownload'))
+    // 浏览器禁止直传 Garage，上传只保留服务间 httpBaseStorageUploadObject，预签名上传接口已移除。
+    assert.ok(!methods.includes('httpBaseStoragePresignUpload'))
     const serviceMethods = Object.getOwnPropertyNames(feignService.FeignService.prototype).filter(name => name.startsWith('httpBase'))
     assert.deepEqual(serviceMethods.sort(), methods.sort())
+})
+
+test('storage feign controller registers the upload route with full path', () => {
+    const { PATH_METADATA, METHOD_METADATA, ROUTE_ARGS_METADATA } = require('@nestjs/common/constants')
+    const routePath = Reflect.getMetadata(PATH_METADATA, feign.FeignController.prototype.httpBaseStorageUploadObject)
+    // 子类覆写共享声明方法时必须保留 /feign/storage/object/upload 路由，否则上传接口会从服务里消失。
+    assert.equal(routePath, '/feign/storage/object/upload')
+    assert.equal(Reflect.getMetadata(METHOD_METADATA, feign.FeignController.prototype.httpBaseStorageUploadObject), 1)
+    const routeArgs = Reflect.getMetadata(ROUTE_ARGS_METADATA, feign.FeignController, 'httpBaseStorageUploadObject')
+    assert.ok(routeArgs && Object.keys(routeArgs).length > 0)
 })
 
 test('storage feign client posts through the gateway storage prefix', async () => {

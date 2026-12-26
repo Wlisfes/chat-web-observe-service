@@ -289,11 +289,10 @@ export class StorageUtilsService {
         }
     }
 
-    /** 用公网客户端生成预签名。上传时把 content-type 纳入签名。 */
     /**
-     * 用公网客户端生成预签名。上传时把 content-type 纳入签名。
+     * 用公网客户端生成下载预签名（GET）。
      *
-     * GET（下载）签名地址额外返回 checkUrl：把 url 交给 kkFileView 的在线预览入口，
+     * 额外返回 checkUrl：把 url 交给 kkFileView 的在线预览入口，
      * 调用方拿 fileUrl 直接下载、拿 checkUrl 直接预览，不必各自再拼编码。
      */
     public async presign(

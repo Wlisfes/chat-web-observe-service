@@ -226,121 +226,21 @@ test('uploadObject rolls back and skips garage upload when writing the file reco
     assert.deepEqual(events, ['rollback', 'release'])
 })
 
-test('presignUpload writes the file record with the resolved operator', async () => {
+test('storage service only exposes feign interfaces and no public HTTP controller', () => {
     const { StorageService } = require('../dist/modules/storage/storage.service')
-    const recorded = []
-    const service = new StorageService(
-        {
-            presign: async (method, input) => ({
-                url: 'https://garage.example/web/' + input.key,
-                method,
-                headers: {},
-                expire: '2026-12-25T10:15:00.000Z',
-                bucket: 'web',
-                key: input.key
-            })
-        },
-        {
-            createRecord: async input => {
-                recorded.push(input)
-                return input
-            }
-        },
-        { transaction: async () => fakeTransaction([]) }
-    )
-    const result = await service.presignUpload(
-        {
-            key: 'sms/sheet/uuid',
-            fileName: 'numbers.xlsx',
-            fileSize: 1024,
-            contentType: 'application/vnd.ms-excel',
-            source: 'chat-web-sms-service'
-        },
-        '2149446185344106496'
-    )
-    assert.equal(result.key, 'sms/sheet/uuid')
-    assert.deepEqual(recorded, [
-        {
-            fileKey: 'sms/sheet/uuid',
-            fileName: 'numbers.xlsx',
-            fileSize: 1024,
-            bucket: 'web',
-            source: 'chat-web-sms-service',
-            createBy: '2149446185344106496'
-        }
-    ])
+    const { FeignService } = require('../dist/feign/feign.service')
+    const { FeignController } = require('../dist/feign/feign.controller')
+    // 浏览器禁止直传 Garage，上传预签名接口整体移除，只保留服务间 httpBaseStorageUploadObject。
+    assert.equal(typeof StorageService.prototype.presignUpload, 'undefined')
+    assert.equal(typeof FeignService.prototype.httpBaseStoragePresignUpload, 'undefined')
+    assert.equal(typeof FeignController.prototype.httpBaseStoragePresignUpload, 'undefined')
+    assert.equal(typeof StorageService.prototype.uploadObject, 'function')
+    assert.equal(typeof FeignService.prototype.httpBaseStorageUploadObject, 'function')
+    // Storage 只对内部服务提供 Feign 接口，不再暴露业务 HTTP Controller。
+    assert.throws(() => require('../dist/modules/storage/storage.controller'))
 })
 
-test('presignDownload returns storage file record fields alongside the download url', async () => {
-    const { StorageService } = require('../dist/modules/storage/storage.service')
-    const queried = []
-    const service = new StorageService(
-        {
-            presign: async (method, input) => ({
-                url: 'https://garage.example/web/' + input.key,
-                checkUrl: 'https://kkfileview.example/onlinePreview?url=mock',
-                method,
-                headers: {},
-                expire: '2026-12-25 10:15:00',
-                bucket: 'web',
-                key: input.key
-            })
-        },
-        {
-            findByFileKey: async fileKey => {
-                queried.push(fileKey)
-                return {
-                    fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b',
-                    fileKey,
-                    fileName: 'numbers.xlsx',
-                    fileSize: 2048,
-                    bucket: 'web',
-                    source: 'chat-web-sms-service'
-                }
-            }
-        },
-        { transaction: async () => fakeTransaction([]) }
-    )
-    const result = await service.presignDownload({ key: 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b' })
-    assert.deepEqual(queried, ['sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b'])
-    assert.equal(result.url, 'https://garage.example/web/sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.checkUrl, 'https://kkfileview.example/onlinePreview?url=mock')
-    assert.equal(result.expire, '2026-12-25 10:15:00')
-    assert.equal(result.fileId, '680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileName, 'numbers.xlsx')
-    assert.equal(result.fileKey, 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileSize, 2048)
-    assert.equal(result.source, 'chat-web-sms-service')
-    assert.equal(result.bucket, 'web')
-})
-
-test('presignDownload falls back to the object key suffix when no file record exists', async () => {
-    const { StorageService } = require('../dist/modules/storage/storage.service')
-    const service = new StorageService(
-        {
-            presign: async (method, input) => ({
-                url: 'https://garage.example/web/' + input.key,
-                checkUrl: 'https://kkfileview.example/onlinePreview?url=mock',
-                method,
-                headers: {},
-                expire: '2026-12-25 10:15:00',
-                bucket: 'web',
-                key: input.key
-            })
-        },
-        { findByFileKey: async () => undefined },
-        { transaction: async () => fakeTransaction([]) }
-    )
-    const result = await service.presignDownload({ key: 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b' })
-    // 表里没有记录时，fileId 仍取对象键末尾 UUID、fileKey 保留入参对象键，其余文件字段为空。
-    assert.equal(result.fileId, '680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileKey, 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileName, undefined)
-    assert.equal(result.fileSize, undefined)
-    assert.equal(result.source, undefined)
-})
-
-test('resolveFile normalizes null fields to undefined and falls back when the record is missing', async () => {
+test('resolveObject normalizes null fields to undefined and returns undefined when the record is missing', async () => {
     const { StorageService } = require('../dist/modules/storage/storage.service')
     const { StorageFileUtilsService } = require('../dist/modules/storage/storage-file.utils.service')
     const record = {
@@ -354,18 +254,33 @@ test('resolveFile normalizes null fields to undefined and falls back when the re
     const fileUtils = new StorageFileUtilsService({
         findOne: async ({ where }) => (where.fileId === record.fileId ? record : null)
     })
-    const service = new StorageService({}, fileUtils, { transaction: async () => fakeTransaction([]) })
-    const found = await service.resolveFile({ fileId: record.fileId })
+    const service = new StorageService(
+        {
+            presign: async (method, input) => ({
+                url: 'https://garage.example/web/' + input.key,
+                checkUrl: 'https://kkfileview.example/onlinePreview?url=mock',
+                method,
+                headers: {},
+                expire: '2026-12-25 10:15:00',
+                bucket: 'web',
+                key: input.key
+            })
+        },
+        fileUtils,
+        { transaction: async () => fakeTransaction([]) }
+    )
+    const found = await service.resolveObject({ fileId: record.fileId })
     assert.equal(found.fileId, record.fileId)
     assert.equal(found.fileName, undefined)
     assert.equal(found.fileSize, undefined)
     assert.equal(found.source, undefined)
     assert.equal(found.bucket, 'web')
-    // 表里没有记录时返回 undefined，由调用方决定是否报错；对象键相关接口仍可用对象键回退 fileId。
-    assert.equal(await service.resolveFile({ fileId: 'missing' }), undefined)
+    assert.equal(found.fileUrl, 'https://garage.example/web/sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b')
+    // 表里没有记录时返回 undefined，由调用方决定是否报错。
+    assert.equal(await service.resolveObject({ fileId: 'missing' }), undefined)
 })
 
-test('resolveFile queries the file record by fileId and returns the shared file info', async () => {
+test('resolveObject queries the file record by fileId and returns the six file fields plus freshly signed download url', async () => {
     const { StorageService } = require('../dist/modules/storage/storage.service')
     const queried = []
     const record = {
@@ -383,8 +298,22 @@ test('resolveFile queries the file record by fileId and returns the shared file 
             return where.fileId === record.fileId ? record : null
         }
     })
-    const service = new StorageService({}, fileUtils, { transaction: async () => fakeTransaction([]) })
-    const found = await service.resolveFile({ fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b' })
+    const service = new StorageService(
+        {
+            presign: async (method, input) => ({
+                url: 'https://garage.example/web/' + input.key,
+                checkUrl: 'https://kkfileview.example/onlinePreview?url=mock',
+                method,
+                headers: {},
+                expire: '2026-12-25 10:15:00',
+                bucket: 'web',
+                key: input.key
+            })
+        },
+        fileUtils,
+        { transaction: async () => fakeTransaction([]) }
+    )
+    const found = await service.resolveObject({ fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b' })
     assert.deepEqual(queried[0], { fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b' })
     assert.deepEqual(found, {
         fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b',
@@ -392,55 +321,12 @@ test('resolveFile queries the file record by fileId and returns the shared file 
         fileKey: 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b',
         fileSize: 2048,
         bucket: 'web',
-        source: 'chat-web-sms-service'
+        source: 'chat-web-sms-service',
+        fileUrl: 'https://garage.example/web/sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b',
+        checkUrl: 'https://kkfileview.example/onlinePreview?url=mock',
+        expire: '2026-12-25 10:15:00'
     })
-    assert.equal(await service.resolveFile({ fileId: 'missing' }), undefined)
-})
-
-test('resolveObject returns object metadata together with the storage file record fields', async () => {
-    const { StorageService } = require('../dist/modules/storage/storage.service')
-    const { StorageFileUtilsService } = require('../dist/modules/storage/storage-file.utils.service')
-    const key = 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b'
-    const queried = []
-    const fileUtils = new StorageFileUtilsService({
-        findOne: async ({ where }) => {
-            queried.push(where)
-            return {
-                fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b',
-                fileName: 'numbers.xlsx',
-                fileKey: key,
-                fileSize: 2048,
-                bucket: 'web',
-                source: 'chat-web-sms-service'
-            }
-        }
-    })
-    const service = new StorageService(
-        {
-            headObject: async input => ({
-                key: input,
-                id: input.split('/').pop(),
-                size: 2048,
-                contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                etag: 'abc',
-                lastModified: '2026-12-25 18:00:00'
-            })
-        },
-        fileUtils,
-        { transaction: async () => fakeTransaction([]) }
-    )
-    const result = await service.resolveObject({ key })
-    assert.deepEqual(queried, [{ fileKey: key }])
-    assert.equal(result.key, key)
-    assert.equal(result.id, '680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileId, '680b5a6e-6054-42ea-a3f7-e9032630471b')
-    assert.equal(result.fileName, 'numbers.xlsx')
-    assert.equal(result.fileKey, key)
-    assert.equal(result.fileSize, 2048)
-    assert.equal(result.bucket, 'web')
-    assert.equal(result.source, 'chat-web-sms-service')
-    assert.equal(result.bucket, 'web')
-    assert.equal(result.lastModified, '2026-12-25 18:00:00')
+    assert.equal(await service.resolveObject({ fileId: 'missing' }), undefined)
 })
 
 test('uploadObject returns the same file fields as the file info interface', async () => {
@@ -479,8 +365,8 @@ test('uploadObject returns the same file fields as the file info interface', asy
         { transaction: async () => fakeTransaction([]) }
     )
     const result = await service.uploadObject({ folder: 'sms/sheet', contentType: 'text/csv', source: 'sms' }, Buffer.from('hello'), 'u')
-    // 与 resolveFile / presignDownload 一致的文件字段集合。
-    for (const field of ['fileId', 'fileName', 'fileName', 'fileKey', 'fileSize', 'bucket', 'source']) {
+    // 与 resolveObject 一致的文件字段集合。
+    for (const field of ['fileId', 'fileName', 'fileKey', 'fileSize', 'bucket', 'source']) {
         assert.ok(field in result, `uploadObject result should contain ${field}`)
     }
     // 文件 ID 是纯 UUID，对象键末段带扩展名：前者用于按 fileId 查询，后者用于 kkFileView 截文件名。
