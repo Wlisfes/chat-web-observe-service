@@ -91,6 +91,10 @@ test('presign and object metadata return yyyy-MM-dd HH:mm:ss times', async () =>
     const presigned = await service.presign('GET', { key: 'sms/sheet/a.xlsx', expiresIn: 900 })
     assert.match(presigned.expiresAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
     assert.equal(presigned.expiresAt.includes('T'), false)
+    // 下载预签名配套返回 checkUrl；上传预签名没有可预览的下载地址，不返回。
+    assert.equal(presigned.checkUrl, utils.buildStorageCheckUrl(presigned.url))
+    const uploadPresign = await service.presign('PUT', { key: 'sms/sheet/a.xlsx', contentType: 'image/png' })
+    assert.equal(uploadPresign.checkUrl, undefined)
     signed.destroy()
 })
 
@@ -116,6 +120,21 @@ test('config resolves nacos value, env fallback and defaults', () => {
     assert.equal(defaults.endpoint, constants.STORAGE_GARAGE_DEFAULT_ENDPOINT)
     assert.equal(defaults.bucket, constants.STORAGE_GARAGE_DEFAULT_BUCKET)
     assert.equal(defaults.region, constants.STORAGE_GARAGE_DEFAULT_REGION)
+})
+
+test('buildStorageCheckUrl encodes the download url for kkFileView', () => {
+    const downloadUrl = 'https://chat-web-garage.lisfes.cn/web/sms/sheet/a.bin?X-Amz-Expires=900&X-Amz-Signature=abc'
+    const checkUrl = utils.buildStorageCheckUrl(downloadUrl)
+    const parsed = new URL(checkUrl)
+    assert.equal(parsed.origin + parsed.pathname, 'https://chat-web-kkfileview.lisfes.cn/onlinePreview')
+    // kkFileView 的 url 参数是「encodeURIComponent → Base64 → encodeURIComponent」三步出来的：
+    // 取 query 原始值再解一层 URI 编码应得到 Base64 文本，解码 Base64 得到的才是目标地址的编码串。
+    const rawQuery = checkUrl.split('?url=')[1]
+    const base64 = decodeURIComponent(rawQuery)
+    assert.equal(base64, Buffer.from(encodeURIComponent(downloadUrl), 'utf8').toString('base64'))
+    assert.equal(Buffer.from(base64, 'base64').toString('utf8'), encodeURIComponent(downloadUrl))
+    // 原地址里的 & 必须被编码进 url 参数，不能被预览服务当成自己的查询参数。
+    assert.equal(rawQuery.includes('&'), false)
 })
 
 test('storage utils maps garage errors to business exceptions', () => {

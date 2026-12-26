@@ -90,6 +90,7 @@ test('uploadObject uploads bytes, writes the file record and signs a download ur
                 signed.push({ method, input })
                 return {
                     url: `https://garage.example/web/${input.key}?sig=GET`,
+                    checkUrl: `https://kkfileview.example/onlinePreview?url=mock-${input.key}`,
                     method,
                     headers: {},
                     expiresAt: '2026-12-26T10:15:00.000Z',
@@ -141,6 +142,8 @@ test('uploadObject uploads bytes, writes the file record and signs a download ur
     assert.equal(result.bucket, 'web')
     assert.equal(result.source, 'chat-web-sms-service')
     assert.equal(result.fileUrl, `https://garage.example/web/${uploaded[0].key}?sig=GET`)
+    // checkUrl 与 fileUrl 配套返回，由同一个下载预签名地址拼出。
+    assert.equal(result.checkUrl, `https://kkfileview.example/onlinePreview?url=mock-${uploaded[0].key}`)
 })
 
 test('uploadObject rejects empty content and supports bucket root', async () => {
