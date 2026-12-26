@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
+import { formatStorageTime } from '@/modules/storage/storage.utils.service'
 import type { StorageGarageConfig } from '@/modules/storage/storage.options'
 import * as StorageConst from '@/modules/storage/storage.constants'
 import * as HealthDto from '@/health/dto/health.dto'
@@ -14,7 +15,7 @@ export class HealthService {
 
     /** 存储服务存活状态。 */
     public async getLiveness(): Promise<HealthDto.ServiceLivenessResponseDto> {
-        return { status: 'UP', timestamp: new Date().toISOString() }
+        return { status: 'UP', timestamp: formatStorageTime(new Date()) }
     }
 
     /** 存储服务就绪状态：探测 Garage 存储桶是否可列出。 */
@@ -32,7 +33,7 @@ export class HealthService {
             status: storageReady ? 'UP' : 'DOWN',
             storage,
             auth: { mode: 'gateway-principal' },
-            timestamp: new Date().toISOString()
+            timestamp: formatStorageTime(new Date())
         }
     }
 }

@@ -44,6 +44,13 @@ if docker inspect chat-web-observe-service >/dev/null 2>&1; then
     docker rm -f chat-web-observe-service >/dev/null 2>&1 || true
 fi
 
+# 先以临时的单库账号执行共享包提供的增量 SQL，确保新镜像启动时实体结构已经就绪。
+# Nacos 数据库账号若已是 Storage 单库账号则直接执行；否则创建仅能访问 Storage 数据库的临时账号，迁移结束后立即回收。
+if ! docker run --rm --network host --env-file .env --entrypoint node "$IMAGE" dist/cli/apply-schema-bootstrap.js; then
+    echo "Storage 数据库 Schema 更新失败，保留当前运行版本。" >&2
+    exit 1
+fi
+
 if ! compose up -d --no-deps "$SERVICE"; then
     rollback
     exit 1

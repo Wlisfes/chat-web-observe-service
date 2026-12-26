@@ -4,6 +4,7 @@ const feign = require('../dist/feign/feign.controller')
 const feignService = require('../dist/feign/feign.service')
 const feignModule = require('../dist/feign/feign.module')
 const bootstrap = require('../deploy/bootstrap-nacos-config.cjs')
+const { encodeFeignHeaderValue } = require('@wlisfes/chat-web-base-schema/feign')
 
 test('storage feign controller extends the shared storage client manager', () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
@@ -16,9 +17,10 @@ test('storage feign controller extends the shared storage client manager', () =>
 test('storage feign service exposes all shared storage implementation methods', () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const methods = Object.getOwnPropertyNames(schema.FeignClientStorageManager.prototype).filter(name => name.startsWith('httpBase'))
-    assert.equal(methods.length, 7)
-    // Base64 中转上传已废弃，上传统一走封装的预签名直传方法。
-    assert.equal(typeof schema.FeignClientStorageManager.prototype.uploadStorageBuffer, 'function')
+    assert.equal(methods.length, 8)
+    // 上传接口本身只声明路由与 dispatch；对象键生成、上传 Garage 与落库由 storage 服务实现。
+    assert.equal(typeof schema.FeignClientStorageManager.prototype.uploadStorageBuffer, 'undefined')
+    assert.ok(methods.includes('httpBaseStorageUploadObject'))
     const serviceMethods = Object.getOwnPropertyNames(feignService.FeignService.prototype).filter(name => name.startsWith('httpBase'))
     assert.deepEqual(serviceMethods.sort(), methods.sort())
 })
@@ -48,7 +50,50 @@ test('storage feign client posts through the gateway storage prefix', async () =
     assert.equal(request.init.body, JSON.stringify({ key: 'sms/sheet/a.xlsx' }))
 })
 
-test('uploadStorageBuffer uploads by directory and signs a temporary download url', async () => {
+test('storage feign client downloads raw binary content without JSON envelope', async () => {
+    const schema = require('@wlisfes/chat-web-base-schema/feign')
+    let request
+    const config = {
+        get(key, fallback) {
+            const values = { 'gateway.feign.url': 'http://gateway.internal:5000', 'gateway.feign.timeout': 5000 }
+            return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : fallback
+        }
+    }
+    const payload = Buffer.from('号码,13800138000\n')
+    const factory = new schema.FeignClientFactory(config, async (url, init) => {
+        request = { url: String(url), init }
+        return new Response(payload, { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+    })
+    const result = await factory.create(schema.FeignClientStorageManager).httpBaseStorageObjectDownload('Bearer token', {
+        key: 'sms/sheet/a.xlsx'
+    })
+    assert.ok(Buffer.isBuffer(result))
+    assert.deepEqual(result, payload)
+    assert.equal(request.url, 'http://gateway.internal:5000/feign/storage/object/download')
+    assert.equal(request.init.headers.get('authorization'), 'Bearer token')
+})
+
+test('storage feign client binary download surfaces JSON errors as exceptions', async () => {
+    const schema = require('@wlisfes/chat-web-base-schema/feign')
+    const config = {
+        get(key, fallback) {
+            const values = { 'gateway.feign.url': 'http://gateway.internal:5000', 'gateway.feign.timeout': 5000 }
+            return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : fallback
+        }
+    }
+    const factory = new schema.FeignClientFactory(config, async () => {
+        return new Response(JSON.stringify({ code: 404, message: '对象不存在' }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' }
+        })
+    })
+    await assert.rejects(
+        () => factory.create(schema.FeignClientStorageManager).httpBaseStorageObjectDownload('Bearer token', { key: 'sms/sheet/x' }),
+        /对象不存在/
+    )
+})
+
+test('httpBaseStorageUploadObject uploads raw bytes and returns the storage file record fields', async () => {
     const schema = require('@wlisfes/chat-web-base-schema/feign')
     const config = {
         get(key, fallback) {
@@ -57,60 +102,123 @@ test('uploadStorageBuffer uploads by directory and signs a temporary download ur
         }
     }
     const calls = []
+    const data = {
+        fileId: '680b5a6e-6054-42ea-a3f7-e9032630471b',
+        fileName: '680b5a6e-6054-42ea-a3f7-e9032630471b.xlsx',
+        fileKey: 'sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b',
+        fileSize: 5,
+        fileUrl: 'https://garage.example/web/sms/sheet/680b5a6e-6054-42ea-a3f7-e9032630471b?X-Amz-Expires=900',
+        bucket: 'web',
+        source: 'chat-web-sms-service'
+    }
     const factory = new schema.FeignClientFactory(config, async (url, init) => {
-        calls.push({ url: String(url), body: init.body })
-        const data = String(url).endsWith('/feign/storage/presign/upload')
-            ? {
-                  url: 'https://garage.example/web/sms/sheet/upload?sig=1',
-                  method: 'PUT',
-                  headers: { 'content-type': 'text/plain' },
-                  expiresAt: 't',
-                  bucket: 'web',
-                  key: JSON.parse(init.body).key
-              }
-            : String(url).endsWith('/feign/storage/presign/download')
-              ? {
-                    url: `https://garage.example/web/${JSON.parse(init.body).key}?sig=2`,
-                    method: 'GET',
-                    headers: {},
-                    expiresAt: '2026-12-25T10:15:00.000Z',
-                    bucket: 'web',
-                    key: JSON.parse(init.body).key
-                }
-              : undefined
+        calls.push({ url: String(url), init })
         return new Response(JSON.stringify({ data, code: 200, message: '成功' }), {
             status: 200,
             headers: { 'content-type': 'application/json' }
         })
     })
     const client = factory.create(schema.FeignClientStorageManager)
-    const originalFetch = globalThis.fetch
-    let uploadedUrl
-    globalThis.fetch = async (url, init) => {
-        uploadedUrl = { url: String(url), method: init.method, body: init.body }
-        return new Response('', { status: 200, headers: { etag: '"abc"' } })
+    const result = await client.httpBaseStorageUploadObject('Bearer token', {
+        folder: 'sms/sheet',
+        buffer: Buffer.from('hello'),
+        contentType: 'text/plain',
+        source: 'chat-web-sms-service',
+        createBy: '2149446185344106496'
+    })
+    assert.deepEqual(result, data)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, 'http://gateway.internal:5000/feign/storage/object/upload')
+    assert.equal(calls[0].init.method, 'POST')
+    assert.equal(calls[0].init.headers.get('authorization'), 'Bearer token')
+    // 元数据由框架层自动编码后放入 x-feign-* 请求头，调用方不手工编码请求头。
+    assert.equal(calls[0].init.headers.get('x-feign-folder'), encodeURIComponent('sms/sheet'))
+    assert.equal(calls[0].init.headers.get('x-feign-contenttype'), encodeURIComponent('text/plain'))
+    assert.equal(calls[0].init.headers.get('x-feign-source'), encodeURIComponent('chat-web-sms-service'))
+    assert.equal(calls[0].init.headers.get('x-feign-createby'), encodeURIComponent('2149446185344106496'))
+    // 文件内容走原始字节请求体，不是 JSON；文件名由 storage 生成，不在请求头中传递。
+    assert.equal(calls[0].init.headers.get('content-type'), 'application/octet-stream')
+    assert.equal(calls[0].init.headers.get('x-feign-raw-body'), '1')
+    assert.equal(calls[0].init.headers.get('x-storage-file-name'), null)
+    assert.ok(calls[0].init.body instanceof Uint8Array)
+    assert.deepEqual(Buffer.from(calls[0].init.body), Buffer.from('hello'))
+})
+
+test('storage feign controller reads the collected raw body and decodes upload headers', async () => {
+    const schema = require('@wlisfes/chat-web-base-schema/feign')
+    const { RAW_BODY_SYMBOL } = require('@wlisfes/chat-web-base-schema/utils')
+    const received = []
+    const feignService = {
+        httpBaseStorageUploadObject: async (authorization, input) => {
+            received.push({ authorization, input })
+            return {
+                fileId: 'fid',
+                fileName: 'fid.xlsx',
+                fileKey: 'sms/sheet/fid',
+                fileSize: input.buffer.byteLength,
+                fileUrl: 'https://garage.example/web/sms/sheet/fid',
+                bucket: 'web',
+                source: input.source
+            }
+        }
     }
-    try {
-        const result = await client.uploadStorageBuffer('Bearer token', {
-            directory: 'sms/sheet/',
-            buffer: Buffer.from('hello'),
-            contentType: 'text/plain'
-        })
-        assert.match(result.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
-        assert.equal(result.key, `sms/sheet/${result.id}`)
-        assert.equal(result.size, 5)
-        assert.equal(result.contentType, 'text/plain')
-        assert.equal(result.etag, 'abc')
-        assert.equal(result.fileUrl, `https://garage.example/web/sms/sheet/${result.id}?sig=2`)
-        assert.equal(result.fileUrlExpiresAt, '2026-12-25T10:15:00.000Z')
-        assert.equal(JSON.parse(calls[0].body).key, `sms/sheet/${result.id}`)
-        assert.equal(JSON.parse(calls[1].body).key, `sms/sheet/${result.id}`)
-        assert.equal(uploadedUrl.url, 'https://garage.example/web/sms/sheet/upload?sig=1')
-        assert.equal(uploadedUrl.method, 'PUT')
-        assert.ok(uploadedUrl.body instanceof Uint8Array)
-    } finally {
-        globalThis.fetch = originalFetch
+    const controller = Object.create(feign.FeignController.prototype)
+    controller.feignService = feignService
+    // 服务端实际收到的入参：业务字段由中间件从 x-feign-* 请求头解码后注入到入参对象上。
+    const request = {
+        headers: {
+            'x-feign-raw-body': schema.FEIGN_RAW_BODY_HEADER_VALUE,
+            'x-feign-folder': schema.encodeFeignHeaderValue('sms/sheet'),
+            'x-feign-contenttype': schema.encodeFeignHeaderValue('application/vnd.ms-excel'),
+            'x-feign-source': schema.encodeFeignHeaderValue('chat-web-sms-service'),
+            'x-feign-createby': schema.encodeFeignHeaderValue('2149446185344106496')
+        }
     }
+    request[RAW_BODY_SYMBOL] = Buffer.from('号码文件')
+    const result = await controller.httpBaseStorageUploadObject('Bearer service-token', request)
+    assert.equal(result.fileId, 'fid')
+    assert.deepEqual(received[0].authorization, 'Bearer service-token')
+    assert.equal(received[0].input.folder, 'sms/sheet')
+    assert.equal(received[0].input.contentType, 'application/vnd.ms-excel')
+    assert.equal(received[0].input.source, 'chat-web-sms-service')
+    assert.equal(received[0].input.createBy, '2149446185344106496')
+    assert.deepEqual(received[0].input.buffer, Buffer.from('号码文件'))
+
+    // 请求头未带 createBy 时，FeignService 按鉴权凭据前段回退为 feign:<摘要>。
+    const withoutCreateBy = { ...request, headers: { ...request.headers } }
+    delete withoutCreateBy.headers['x-feign-createby']
+    withoutCreateBy[RAW_BODY_SYMBOL] = request[RAW_BODY_SYMBOL]
+    await controller.httpBaseStorageUploadObject('Bearer service-token-1234567890', withoutCreateBy)
+    assert.equal(received[1].input.createBy, undefined)
+    // FeignService 是真正回退 createBy 的地方：控制器只负责把请求头解码成入参字段。
+
+    // 真实 FeignService 处理：未传 createBy 时回退为 feign:<凭据前段>，并拼出 StorageService 的普通入参。
+    const uploadCalls = []
+    const { FeignService: StorageFeignService } = require('../dist/feign/feign.service')
+    const realFeignService = new StorageFeignService({
+        uploadObject: async (input, content, createBy) => {
+            uploadCalls.push({ input, content, createBy })
+            return {
+                fileId: 'fid',
+                fileKey: 'sms/sheet/fid',
+                fileSize: content.byteLength,
+                fileUrl: 'https://garage.example/web/sms/sheet/fid',
+                bucket: 'web',
+                source: input.source
+            }
+        }
+    })
+    const realController = Object.create(feign.FeignController.prototype)
+    realController.feignService = realFeignService
+    await realController.httpBaseStorageUploadObject('Bearer service-token-1234567890', withoutCreateBy)
+    assert.equal(uploadCalls[0].createBy, 'feign:service-token')
+    assert.deepEqual(uploadCalls[0].content, Buffer.from('号码文件'))
+    assert.deepEqual(uploadCalls[0].input, {
+        folder: 'sms/sheet',
+        contentType: 'application/vnd.ms-excel',
+        source: 'chat-web-sms-service',
+        createBy: 'feign:service-token'
+    })
 })
 
 test('nacos bootstrap config validates garage and gateway blocks', () => {

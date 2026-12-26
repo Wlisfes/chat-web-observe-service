@@ -62,6 +62,38 @@ test('aws sdk presigned url uses the public path-style endpoint', async () => {
     client.destroy()
 })
 
+test('storage time values are formatted as yyyy-MM-dd HH:mm:ss', () => {
+    const { formatStorageTime } = utils
+    // 原始时间仍按 ISO 传入，输出统一成和响应包装 timestamp 一致的格式。
+    assert.match(formatStorageTime('2026-12-25T10:00:00.000Z'), /^2026-12-25 \d{2}:00:00$/)
+    assert.match(formatStorageTime(new Date('2026-12-25T10:00:00.000Z')), /^2026-12-25 \d{2}:00:00$/)
+    assert.equal(formatStorageTime(undefined), '')
+    assert.equal(formatStorageTime(null), '')
+})
+
+test('presign and object metadata return yyyy-MM-dd HH:mm:ss times', async () => {
+    const signed = options.createStorageGarageClient(config, config.publicEndpoint)
+    const service = new utils.StorageUtilsService(
+        {
+            send: async () => ({
+                ContentLength: 12,
+                ContentType: 'application/vnd.ms-excel',
+                ETag: '"abc"',
+                LastModified: new Date('2026-12-25T10:00:00.000Z')
+            })
+        },
+        signed,
+        config
+    )
+    const meta = await service.headObject('sms/sheet/a.xlsx')
+    assert.match(meta.lastModified, /^2026-12-25 \d{2}:00:00$/)
+    assert.equal(meta.lastModified.includes('T'), false)
+    const presigned = await service.presign('GET', { key: 'sms/sheet/a.xlsx', expiresIn: 900 })
+    assert.match(presigned.expiresAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    assert.equal(presigned.expiresAt.includes('T'), false)
+    signed.destroy()
+})
+
 test('missing credentials are rejected before creating a client', () => {
     assert.equal(messageOf(() => options.createStorageGarageClient({ ...config, accessKeyId: '', secretAccessKey: '' })).length > 0, true)
     assert.equal(messageOf(() => options.createStorageGarageClient({ ...config, forcePathStyle: false })).length > 0, true)

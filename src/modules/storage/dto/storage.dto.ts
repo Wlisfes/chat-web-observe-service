@@ -22,7 +22,7 @@ export class StorageObjectResponseDto {
     @ApiProperty({ description: '对象 ETag，已去除首尾引号', example: '9f1c6b7a2d4e8f0a' })
     etag: string
 
-    @ApiProperty({ description: '对象最后修改时间（ISO 8601）', example: '2026-12-25T10:00:00.000Z' })
+    @ApiProperty({ description: '对象最后修改时间（yyyy-MM-dd HH:mm:ss）', example: '2026-12-25 18:00:00' })
     lastModified: string
 }
 
@@ -113,6 +113,37 @@ export class StorageListObjectResponseDto {
 
 /** 生成预签名地址请求。 */
 export class StoragePresignRequestDto extends StorageObjectKeyRequestDto {
+    @ApiProperty({
+        description: '上传文件原始文件名；写入 storage 文件表，不参与对象键；下载预签名忽略',
+        required: false,
+        example: 'numbers.xlsx'
+    })
+    @IsOptional()
+    @IsString({ message: '文件名必须是字符串' })
+    @MaxLength(255, { message: '文件名长度不能超过255位' })
+    fileName?: string
+
+    @ApiProperty({
+        description: '上传文件字节数；写入 storage 文件表；下载预签名忽略',
+        required: false,
+        example: 20480
+    })
+    @IsOptional()
+    @Type(() => Number)
+    @IsInt({ message: '文件字节数必须是整数' })
+    @Min(0, { message: '文件字节数不能小于0' })
+    fileSize?: number
+
+    @ApiProperty({
+        description: '来源服务：记录文件由哪个服务的接口存入，写入 storage 文件表；下载预签名忽略',
+        required: false,
+        example: 'chat-web-sms-service'
+    })
+    @IsOptional()
+    @IsString({ message: '来源服务必须是字符串' })
+    @MaxLength(64, { message: '来源服务长度不能超过64位' })
+    source?: string
+
     @ApiProperty({ description: '有效秒数；不传默认 900，最大 86400', required: false, example: 900 })
     @IsOptional()
     @Type(() => Number)
@@ -141,6 +172,78 @@ export class StoragePresignRequestDto extends StorageObjectKeyRequestDto {
     responseContentDisposition?: string
 }
 
+/**
+ * 服务间上传对象请求：文件内容在 HTTP 请求体中以原始字节发送，不在 JSON 内 Base64 编码。
+ *
+ * 对象键由 Storage 按 folder + 随机 UUID 生成；内容类型、来源服务、创建人通过请求头传递。
+ * 文件名由 Storage 根据来源信息生成，不在入参中接收。
+ */
+export class StorageUploadObjectRequestDto {
+    @ApiProperty({
+        description: '对象目录前缀；不传时使用桶根目录。Storage 会在其后拼上随机 UUID 生成对象键',
+        required: false,
+        example: 'sms/sheet'
+    })
+    @IsOptional()
+    @IsString({ message: '目录前缀必须是字符串' })
+    @MaxLength(1024, { message: '目录前缀不能超过1024个字符' })
+    @Matches(STORAGE_KEY_PATTERN, { message: '目录前缀不能以斜杠开头，也不能包含反斜杠、路径穿越或控制字符' })
+    folder?: string
+
+    @ApiProperty({ description: '对象内容类型；不传默认 application/octet-stream', required: false, example: 'image/png' })
+    @IsOptional()
+    @IsString({ message: '对象内容类型必须是字符串' })
+    @MaxLength(255, { message: '对象内容类型长度不能超过255位' })
+    contentType?: string
+
+    @ApiProperty({
+        description: '来源服务：记录文件由哪个服务的接口存入，写入 storage 文件表；如 chat-web-sms-service',
+        required: false,
+        example: 'chat-web-sms-service'
+    })
+    @IsOptional()
+    @IsString({ message: '来源服务必须是字符串' })
+    @MaxLength(64, { message: '来源服务长度不能超过64位' })
+    source?: string
+
+    @ApiProperty({
+        description: '文件创建人（操作人账号或已摘要的服务调用者）',
+        required: false,
+        example: '2149446185344106496'
+    })
+    @IsOptional()
+    @IsString({ message: '创建人必须是字符串' })
+    @MaxLength(64, { message: '创建人长度不能超过64位' })
+    createBy?: string
+}
+
+/** 服务间上传对象响应：storage 文件表记录字段 + 即时可用的临时下载地址。 */
+export class StorageUploadObjectResponseDto {
+    @ApiProperty({ description: '文件 ID：对象键末尾的随机 UUID', example: '3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileId: string
+
+    @ApiProperty({ description: '文件名：调用方传入的原始文件名；未传时为空', required: false, example: 'numbers.xlsx' })
+    fileName?: string
+
+    @ApiProperty({ description: '对象键：目录前缀加随机 UUID', example: 'sms/sheet/3f2c1a9e-7b4d-4c2e-9f11-0d6a8b5c2e71' })
+    fileKey: string
+
+    @ApiProperty({ description: '文件字节数', example: 20480 })
+    fileSize: number
+
+    @ApiProperty({
+        description: '临时下载预签名地址，默认 900 秒过期，只用于即时返回前端，不能落库',
+        example: 'https://chat-web-garage.lisfes.cn/web/sms/sheet/a.bin?X-Amz-Expires=900'
+    })
+    fileUrl: string
+
+    @ApiProperty({ description: '存储桶', example: 'web' })
+    bucket: string
+
+    @ApiProperty({ description: '来源服务：记录文件由哪个服务的接口存入；未传时为空', required: false, example: 'chat-web-sms-service' })
+    source?: string
+}
+
 /** 生成预签名地址响应。 */
 export class StoragePresignResponseDto {
     @ApiProperty({
@@ -155,7 +258,7 @@ export class StoragePresignResponseDto {
     @ApiProperty({ description: '请求必须携带的头部', type: Object, example: {} })
     headers: Record<string, string>
 
-    @ApiProperty({ description: '过期时间（ISO 8601）', example: '2026-12-25T10:15:00.000Z' })
+    @ApiProperty({ description: '过期时间（yyyy-MM-dd HH:mm:ss）', example: '2026-12-25 18:15:00' })
     expiresAt: string
 
     @ApiProperty({ description: '存储桶', example: 'web' })

@@ -6,6 +6,7 @@ import { HttpResponseModule } from '@wlisfes/chat-web-base-schema/interceptor'
 import { forRootNacosRuntimeOptions, NacosModule } from '@wlisfes/chat-web-base-schema/nacos'
 import { AppController } from '@/app.controller'
 import { AppService } from '@/app.service'
+import { DatabaseModule } from '@/database/database.module'
 import { FeignModule } from '@/feign/feign.module'
 import { HealthModule } from '@/health/health.module'
 import { StorageModule } from '@/modules/storage/storage.module'
@@ -16,6 +17,7 @@ import { StorageModule } from '@/modules/storage/storage.module'
         HttpResponseModule,
         ConfigModule.forRoot({ isGlobal: true }),
         NacosModule.forRoot(forRootNacosRuntimeOptions(process.env)),
+        DatabaseModule,
         GatewayPrincipalModule,
         AuthorizationModule,
         HealthModule,

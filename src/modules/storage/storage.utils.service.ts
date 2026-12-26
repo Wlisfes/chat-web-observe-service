@@ -10,9 +10,19 @@ import {
     type S3ServiceException
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { moment } from '@wlisfes/chat-web-base-schema/utils'
 import type { StorageGarageConfig } from '@/modules/storage/storage.options'
 import * as StorageConst from '@/modules/storage/storage.constants'
 import type * as StorageDto from '@/modules/storage/dto/storage.dto'
+
+/** 对外返回的时间统一格式：与项目其它服务接口保持一致，不使用 ISO 8601。 */
+const STORAGE_TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss'
+
+/** 把 Date 或时间字符串格式化为 `YYYY-MM-DD HH:mm:ss`；空值返回空串。 */
+export function formatStorageTime(value?: Date | string | number | null): string {
+    if (value === undefined || value === null || value === '') return ''
+    return moment(value).format(STORAGE_TIME_FORMAT)
+}
 
 /** 对象元数据。etag 已去掉首尾引号。 */
 export interface StorageObjectMetadata {
@@ -135,7 +145,7 @@ export class StorageUtilsService {
                 result.ContentLength ?? 0,
                 result.ContentType || 'application/octet-stream',
                 result.ETag || '',
-                result.LastModified?.toISOString() || ''
+                formatStorageTime(result.LastModified)
             )
         } catch (error) {
             throw this.toException(error)
@@ -170,10 +180,30 @@ export class StorageUtilsService {
                     result.ContentLength ?? buffer.length,
                     result.ContentType || 'application/octet-stream',
                     result.ETag || '',
-                    result.LastModified?.toISOString() || ''
+                    formatStorageTime(result.LastModified)
                 ),
                 buffer
             }
+        } catch (error) {
+            throw this.toException(error)
+        }
+    }
+
+    /** 上传对象内容，返回对象元数据。内容为原始字节，按 contentType 写入对象头。 */
+    public async putObject(key: string, buffer: Buffer, contentType?: string): Promise<StorageObjectMetadata> {
+        const objectKey = normalizeObjectKey(key)
+        const resolvedContentType = contentType?.trim() || 'application/octet-stream'
+        try {
+            const result = await this.s3.send(
+                new PutObjectCommand({
+                    Bucket: this.config.bucket,
+                    Key: objectKey,
+                    Body: buffer,
+                    ContentType: resolvedContentType,
+                    ContentLength: buffer.byteLength
+                })
+            )
+            return this.metadata(objectKey, buffer.byteLength, resolvedContentType, result.ETag || '', formatStorageTime(new Date()))
         } catch (error) {
             throw this.toException(error)
         }
@@ -222,7 +252,7 @@ export class StorageUtilsService {
                         item.Size ?? 0,
                         'application/octet-stream',
                         item.ETag || '',
-                        item.LastModified?.toISOString() || ''
+                        formatStorageTime(item.LastModified)
                     )
                 ),
                 prefixes: (result.CommonPrefixes ?? []).map(item => item.Prefix || '').filter(Boolean)
@@ -260,7 +290,7 @@ export class StorageUtilsService {
             url,
             method,
             headers: contentType ? { 'content-type': contentType } : {},
-            expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+            expiresAt: formatStorageTime(new Date(Date.now() + expiresIn * 1000)),
             bucket: this.config.bucket,
             key: objectKey
         }

@@ -1,5 +1,36 @@
 # Storage 部署变更记录
 
+## 2026-12-26（更新）：uploadObject 改为事务内先落库后上传
+
+- 变更内容：`StorageService.uploadObject` 改用 `DataBaseService.transaction()`：在事务内先 `createRecord` 写入 `tb_storage_file`（`createRecord` 新增可选 `manager` 参数，传入时在事务管理器内写库），再 `putObject` 上传 Garage，成功才 `commitTransaction`；上传失败回滚事务，数据库不留下指向不存在对象的记录，未提交前记录对其它连接不可见。落库失败直接回滚，不会上传对象。`StorageService` 注入 `DataBaseService`（由全局 `DatabaseModule` 提供）。
+- 机器侧操作：重新部署 storage 服务。
+- 验证命令：`yarn test`（23 项）。
+
+## 2026-12-26（更新）：落库失败时补偿删除已上传对象
+
+- 变更内容：`StorageService.uploadObject` 仍按「先上传 Garage、再写 `tb_storage_file`」顺序执行；新增落库失败补偿，`createRecord` 抛错时调用 `removeObject(fileKey)` 删除刚上传的对象，补偿失败只记录错误日志并保留原始异常，避免留下无文件记录指向的孤儿对象。Garage 不参与 MySQL 事务，故用补偿删除而非数据库事务。
+- 机器侧操作：重新部署 storage 服务。
+- 验证命令：`yarn test`（23 项）。
+
+## 2026-12-26（更新）：对外时间字段统一为 yyyy-MM-dd HH:mm:ss
+
+- 变更内容：`storage.utils.service.ts` 新增 `formatStorageTime`，对象元数据 `lastModified`、预签名响应 `expiresAt`、健康检查 `timestamp` 由 ISO 8601 改为 `yyyy-MM-dd HH:mm:ss`（与响应包装 `timestamp` 格式一致）；对应 DTO 的 Swagger 描述与示例同步更新。存储/SDK 内部仍用 ISO 计算，仅对外输出格式化。
+- 机器侧操作：重新部署 storage 服务。
+- 验证命令：`yarn test`（21 项）；部署后查看 `/storage/presign/download` 与 `/health/ready` 的时间字段。
+
+## 2026-12-26（更新）：服务间上传改由 Storage 上传并落库
+
+- 变更内容：新增 `POST /feign/storage/object/upload`（Feign `httpBaseStorageUploadObject(authorization, { folder, buffer, contentType, source, createBy })`，二进制请求体，文件内容为原始字节，不走 JSON/Base64）；元数据字段由框架层自动编码后放入 `x-feign-*` 请求头，不再接收 `fileName`。服务端 `FeignController` 读取已收集的原始请求体、解码请求头拼成普通业务入参（`createBy` 缺省回退 `feign:<凭据前段>`）；`StorageService.uploadObject` 生成 `folder/随机 UUID` 对象键 → `putObject` 上传 Garage → 按内容类型生成文件名 `${fileId}${扩展名}` → `createRecord` 写 `tb_storage_file`（fileId、fileName、fileKey、fileSize、bucket、source、createBy）→ 签发临时下载地址，返回 `fileId、fileName、fileKey、fileSize、fileUrl、bucket、source`。`uploadObject` 空内容抛 400。
+- 机器侧操作：升级共享包版本后重新部署 storage 服务。
+- 验证命令：`yarn test`（19 项）；部署后访问 `/health/ready`。
+- 回滚方法：回退共享包版本与 storage/sms 代码；旧预签名直传接口 `presign/upload` 仍保留。
+
+## 2026-12-26：新增文件记录表
+
+- 变更内容：新增 `database.chat-web-storage` MySQL 连接与 `tb_storage_file` 文件记录表（`file_id`、`file_name`、`file_key`、`file_size`、`bucket`、`create_by`、`create_time` 等）；`presignUpload`（Controller 与 Feign 入口）在签发上传预签名时写入文件记录，`createBy` 为网关身份 uid，服务间调用取 `feign:<凭据前段>`。新增 `src/cli/apply-schema-bootstrap.ts`，`deploy.sh` 部署前执行增量 SQL。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.60。
+- 机器侧操作：在 MySQL 创建 `chat-web-storage` 库与单库账号，并在 Nacos `chat-web-storage-service*.yaml` 补 `database.chat-web-storage` 节点。
+- 验证命令：`yarn test`（14 项）；部署后访问 `/health/ready`。
+
 ## 2026-12-25（更新）：对象元数据增加 id
 
 - 变更内容：`StorageObjectResponseDto` / 对象元数据增加 `id`（对象键末尾一段）；`uploadStorageBuffer` 改为按 `directory` 由调用方拼键后直传并签临时下载地址，`id` 即返回的文件 ID。依赖 `@wlisfes/chat-web-base-schema` 升级 1.7.58。
